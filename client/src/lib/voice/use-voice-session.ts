@@ -23,12 +23,40 @@ import {
   type RecordedClip,
   type RecorderController,
 } from "./recorder";
+import {
+  MicrophoneError,
+  startLiveSession,
+  type LiveController,
+  type LiveToolResponse,
+  type LiveTurnInfo,
+} from "./live/client";
+import { isMicrophoneSupported } from "./live/mic";
+import type { LiveFunctionCall } from "./live/protocol";
+import {
+  buildToolResult,
+  dispatchLiveTool,
+  draftSummary,
+  missingSlotQuestion,
+  type LiveToolOutcome,
+} from "./live/tools";
+import { normalizeVoiceCommand } from "./normalize";
 
 export type VoicePhase =
-  "idle" | "listening" | "thinking" | "speaking" | "review" | "saving" | "done" | "error";
+  | "idle"
+  | "connecting"
+  | "listening"
+  | "thinking"
+  | "speaking"
+  | "review"
+  | "saving"
+  | "done"
+  | "error";
 
 /** "off" means typing; a manual mic tap still tries the best voice path. */
 export type VoiceListenMode = "speech" | "record" | "off";
+
+/** Which recognition path is actually carrying this session. */
+export type VoiceTransport = "live" | "browser";
 
 export interface VoiceMessage {
   id: string;
@@ -63,6 +91,15 @@ const RECORDABLE_SPEECH_ERRORS = new Set([
 const SILENCE_MS = 1_100;
 const MAX_LISTEN_MS = 20_000;
 const OPEN_DELAY_MS = 80;
+const LIVE_FINISH_TIMEOUT_MS = 5_000;
+
+// The Live path is on by default. The flag is a client-side kill switch that
+// does not need a server deploy.
+const LIVE_ENABLED = import.meta.env.VITE_VOICE_LIVE !== "off";
+
+function emptyLiveTurn() {
+  return { input: "", pushedUser: false, toolHandled: false };
+}
 
 function readMuted(): boolean {
   try {
@@ -132,6 +169,8 @@ export function useVoiceSession({
   const [error, setErrorState] = useState<string | null>(null);
   const [errorCode, setErrorCodeState] = useState<string | null>(null);
   const [muted, setMutedState] = useState<boolean>(readMuted);
+  const [transport, setTransportState] = useState<VoiceTransport>("browser");
+  const [saveRequested, setSaveRequested] = useState(false);
 
   const openRef = useRef(open);
   openRef.current = open;
@@ -168,6 +207,18 @@ export function useVoiceSession({
   const maxListenTimerRef = useRef<number | null>(null);
   const handleUtteranceRef = useRef<(text: string) => void>(() => undefined);
   const handleRecordingRef = useRef<(clip: RecordedClip) => void>(() => undefined);
+  const finishListeningRef = useRef<() => void>(() => undefined);
+
+  // Live session state. `liveAllowedRef` downgrades to the browser recogniser
+  // for the rest of this sheet open after any failure, so a broken connection
+  // cannot make every turn wait for the same timeout.
+  const liveRef = useRef<LiveController | null>(null);
+  const liveConnectingRef = useRef(false);
+  const liveAllowedRef = useRef(true);
+  const liveAttemptRef = useRef(0);
+  const liveAbortRef = useRef<AbortController | null>(null);
+  const liveTurnRef = useRef(emptyLiveTurn());
+  const liveFinishTimerRef = useRef<number | null>(null);
 
   const createMutation = useCreateTransaction();
   const createMutationRef = useRef(createMutation);
@@ -176,6 +227,9 @@ export function useVoiceSession({
   const setPhase = useCallback((next: VoicePhase) => {
     phaseRef.current = next;
     setPhaseState(next);
+    // Keep one rule for the microphone: it is live only while the UI says it
+    // is listening. Review, speaking, saving, and error all pause capture.
+    liveRef.current?.setMicEnabled(next === "listening");
   }, []);
 
   const setError = useCallback((text: string | null) => {
@@ -214,6 +268,49 @@ export function useVoiceSession({
     }
   }, []);
 
+  const clearLiveFinishTimer = useCallback(() => {
+    if (liveFinishTimerRef.current != null) {
+      window.clearTimeout(liveFinishTimerRef.current);
+      liveFinishTimerRef.current = null;
+    }
+  }, []);
+
+  /**
+   * Arms the 20s hot-mic cap for a Live turn. Server VAD normally ends the
+   * turn after a short pause; this catches a stuck stream or a microphone left
+   * open in a quiet room. `finishListening` is defined later, so it is reached
+   * through a ref.
+   */
+  const startLiveListenCap = useCallback(() => {
+    clearMaxListenTimer();
+    maxListenTimerRef.current = window.setTimeout(() => {
+      maxListenTimerRef.current = null;
+      if (!openRef.current || phaseRef.current !== "listening") return;
+
+      if (liveRef.current?.hasAudio()) {
+        // The user did speak; ask the server to finalise instead of throwing
+        // the turn away.
+        finishListeningRef.current();
+        return;
+      }
+
+      setError("I didn't hear anything. Tap the mic and try again.");
+      setErrorCodeState("no-speech");
+      setPhase("error");
+    }, MAX_LISTEN_MS);
+  }, [clearMaxListenTimer, setError, setPhase]);
+
+  const stopLive = useCallback(() => {
+    liveAttemptRef.current += 1;
+    liveConnectingRef.current = false;
+    clearLiveFinishTimer();
+    liveAbortRef.current?.abort();
+    liveAbortRef.current = null;
+    const controller = liveRef.current;
+    liveRef.current = null;
+    controller?.stop();
+  }, [clearLiveFinishTimer]);
+
   const stopListening = useCallback(() => {
     clearSilenceTimer();
     clearMaxListenTimer();
@@ -232,10 +329,15 @@ export function useVoiceSession({
     speakTokenRef.current += 1;
     clearListenTimer();
     stopListening();
+    stopLive();
     cancelSpeech();
     messagesRef.current = [];
     draftRef.current = null;
     interimRef.current = "";
+    liveTurnRef.current = emptyLiveTurn();
+    liveAllowedRef.current = true;
+    setTransportState("browser");
+    setSaveRequested(false);
     // A transient speech failure may have downgraded the last turn to
     // recording. Every new conversation gets a fresh chance at live speech.
     activeModeRef.current =
@@ -246,7 +348,7 @@ export function useVoiceSession({
     setErrorState(null);
     setErrorCodeState(null);
     setPhase("idle");
-  }, [clearListenTimer, setPhase, stopListening]);
+  }, [clearListenTimer, setPhase, stopListening, stopLive]);
 
   const speakThen = useCallback(
     (text: string, next: () => void) => {
@@ -358,6 +460,8 @@ export function useVoiceSession({
       // cannot reopen the microphone after the transaction is saved.
       speakTokenRef.current += 1;
       cancelSpeech();
+      setSaveRequested(false);
+      stopLive();
 
       try {
         await createMutationRef.current.mutateAsync({ spaceId, data: payload });
@@ -383,11 +487,15 @@ export function useVoiceSession({
         toast.error(message);
       }
     },
-    [pushMessage, setError, setPhase]
+    [pushMessage, setError, setPhase, stopLive]
   );
 
   const applyTurn = useCallback(
     async (result: VoiceTurnResult) => {
+      // Safety net for a fallback that started while a turn was in flight: no
+      // recogniser should be live while the result is being applied.
+      stopListening();
+
       // Chat is not a transaction. Keep whatever draft the user already had so
       // a greeting cannot overwrite the note or trigger a create.
       if (result.intent === "chat") {
@@ -409,6 +517,7 @@ export function useVoiceSession({
 
       draftRef.current = result.draft;
       setDraftState(result.draft);
+      setSaveRequested(false);
 
       if (result.intent === "confirm") {
         await createFromDraft(result.draft);
@@ -433,8 +542,284 @@ export function useVoiceSession({
         if (openRef.current) scheduleListen(220);
       });
     },
-    [clearListenTimer, createFromDraft, pushMessage, scheduleListen, setPhase, speakThen]
+    [
+      clearListenTimer,
+      createFromDraft,
+      pushMessage,
+      scheduleListen,
+      setPhase,
+      speakThen,
+      stopListening,
+    ]
   );
+
+  const applyLiveToolOutcome = useCallback((call: LiveFunctionCall) => {
+    const outcome = dispatchLiveTool(call.name, call.args, {
+      draft: draftRef.current,
+      spaces: spacesRef.current.map(({ id, name }) => ({ id, name })),
+      today: localDateKey(new Date()),
+    });
+
+    if (outcome.ok) {
+      if (outcome.action === "draft") {
+        draftRef.current = outcome.draft;
+        setDraftState(outcome.draft);
+        setSaveRequested(false);
+      } else if (outcome.action === "clear") {
+        draftRef.current = null;
+        setDraftState(null);
+        setSaveRequested(false);
+      } else {
+        setSaveRequested(true);
+      }
+    } else {
+      setSaveRequested(false);
+    }
+
+    return { outcome, response: buildToolResult(outcome, draftRef.current) };
+  }, []);
+
+  const handleLiveToolCalls = useCallback(
+    async (calls: LiveFunctionCall[]): Promise<LiveToolResponse[]> => {
+      clearLiveFinishTimer();
+
+      const responses: LiveToolResponse[] = [];
+      let last: LiveToolOutcome | null = null;
+
+      for (const call of calls) {
+        const { outcome, response } = applyLiveToolOutcome(call);
+        responses.push({ id: call.id, name: call.name, response });
+        last = outcome;
+      }
+
+      const turn = liveTurnRef.current;
+      turn.toolHandled = true;
+      if (!turn.pushedUser) {
+        // Tool args are the source of truth; the transcript is display only.
+        // If the recogniser returned nothing, summarise the draft instead of
+        // showing an empty user bubble.
+        const heard = interimRef.current.trim();
+        const fallback = draftRef.current ? draftSummary(draftRef.current) : "";
+        const text = heard || fallback;
+        if (text) pushMessage({ role: "user", text });
+        turn.pushedUser = true;
+      }
+      setInterim("");
+
+      if (!last) return responses;
+
+      const currentDraft = draftRef.current;
+
+      if (!last.ok) {
+        // The model gets the validation error and may retry. Keep the card as
+        // it was and give the user a short, honest prompt.
+        const message = "I didn't catch that. Try again.";
+        pushMessage({ role: "assistant", text: message });
+        setPhase("review");
+        speakThen(message, () => scheduleListen(220));
+        return responses;
+      }
+
+      if (last.action === "clear") {
+        pushMessage({ role: "assistant", text: "Okay, cleared." });
+        setPhase("idle");
+        return responses;
+      }
+
+      if (!currentDraft) {
+        if (last.action === "save") {
+          const message = "There's nothing to add yet. Tell me what you spent.";
+          pushMessage({ role: "assistant", text: message });
+          setPhase("review");
+          speakThen(message, () => scheduleListen(220));
+          return responses;
+        }
+        setPhase("idle");
+        return responses;
+      }
+
+      const question = missingSlotQuestion(currentDraft);
+      if (question) {
+        pushMessage({ role: "assistant", text: question });
+        setPhase("review");
+        speakThen(question, () => scheduleListen(220));
+        return responses;
+      }
+
+      // Ready. Stay silent: the draft card and Save button are the
+      // confirmation UI, exactly like the browser path.
+      speakTokenRef.current += 1;
+      cancelSpeech();
+      setPhase("review");
+      return responses;
+    },
+    [
+      applyLiveToolOutcome,
+      clearLiveFinishTimer,
+      pushMessage,
+      scheduleListen,
+      setInterim,
+      setPhase,
+      speakThen,
+    ]
+  );
+
+  const handleLiveTurnComplete = useCallback(
+    (info: LiveTurnInfo) => {
+      clearLiveFinishTimer();
+
+      if (info.toolHandled) {
+        liveTurnRef.current = emptyLiveTurn();
+        return;
+      }
+
+      const turn = liveTurnRef.current;
+      const heard = info.input.trim();
+      if (heard && !turn.pushedUser) {
+        pushMessage({ role: "user", text: heard });
+      }
+      setInterim("");
+      liveTurnRef.current = emptyLiveTurn();
+
+      const reply = info.output.trim();
+      // Output transcription occasionally carries a stray symbol-only fragment
+      // on a silent turn. Never turn that into a spoken sentence.
+      if (reply && /[\p{L}]{2,}/u.test(reply)) {
+        const text = reply.slice(0, 500);
+        pushMessage({ role: "assistant", text });
+        speakThen(text, () => scheduleListen(160));
+        return;
+      }
+
+      // No tool call and no words: if the mic is already open, keep it open.
+      if (phaseRef.current !== "listening") scheduleListen(140);
+    },
+    [clearLiveFinishTimer, pushMessage, scheduleListen, setInterim, speakThen]
+  );
+
+  const handleLiveClose = useCallback(
+    (_info: { reason: "closed" | "error" | "goaway"; detail?: string }) => {
+      clearLiveFinishTimer();
+      liveRef.current = null;
+      liveConnectingRef.current = false;
+
+      if (!openRef.current) return;
+      if (phaseRef.current === "saving" || phaseRef.current === "done") return;
+
+      // One failure downgrades the rest of this sheet open. Reconnecting on
+      // every turn would make the user wait for the same timeout repeatedly.
+      liveAllowedRef.current = false;
+      setTransportState("browser");
+      setSaveRequested(false);
+
+      if (
+        phaseRef.current === "listening" ||
+        phaseRef.current === "connecting" ||
+        phaseRef.current === "thinking"
+      ) {
+        setPhase("idle");
+        scheduleListen(140);
+      }
+    },
+    [clearLiveFinishTimer, scheduleListen, setPhase]
+  );
+
+  const beginLive = useCallback(async () => {
+    if (!openRef.current || liveConnectingRef.current || liveRef.current) return;
+
+    clearListenTimer();
+    stopListening();
+    speakTokenRef.current += 1;
+    cancelSpeech();
+    primeSpeech();
+    setInterim("");
+    setError(null);
+    setErrorCodeState(null);
+    setPhase("connecting");
+
+    liveConnectingRef.current = true;
+    const attempt = ++liveAttemptRef.current;
+    const abort = new AbortController();
+    liveAbortRef.current = abort;
+
+    try {
+      const controller = await startLiveSession({
+        spaces: spacesRef.current.map(({ id, name }) => ({ id, name })),
+        draft: draftRef.current,
+        today: localDateKey(new Date()),
+        signal: abort.signal,
+        handlers: {
+          onInputTranscript: (text) => {
+            // A tool call already closed this turn. A late transcription
+            // fragment must not reopen the interim bubble under the card.
+            if (
+              openRef.current &&
+              phaseRef.current === "listening" &&
+              !liveTurnRef.current.toolHandled
+            ) {
+              setInterim(text);
+            }
+          },
+          onToolCalls: handleLiveToolCalls,
+          onTurnComplete: handleLiveTurnComplete,
+          onClose: handleLiveClose,
+        },
+      });
+
+      if (attempt !== liveAttemptRef.current || !openRef.current) {
+        controller.stop();
+        return;
+      }
+
+      liveAbortRef.current = null;
+      liveRef.current = controller;
+      liveConnectingRef.current = false;
+      liveTurnRef.current = emptyLiveTurn();
+      setTransportState("live");
+      setPhase("listening");
+      startLiveListenCap();
+    } catch (caught) {
+      if (liveAbortRef.current === abort) liveAbortRef.current = null;
+      liveConnectingRef.current = false;
+      if (attempt !== liveAttemptRef.current || !openRef.current) return;
+
+      if (caught instanceof MicrophoneError) {
+        if (caught.code === "not-allowed" || caught.code === "audio-capture") {
+          setError(
+            caught.code === "not-allowed"
+              ? "Microphone access is blocked. Allow it in your browser, or type instead."
+              : "No microphone was found on this device."
+          );
+          setErrorCodeState(caught.code);
+          setPhase("error");
+          return;
+        }
+      }
+
+      // Live is unavailable (no key, quota, old browser, network). Use the
+      // browser recogniser for the rest of this sheet open.
+      liveAllowedRef.current = false;
+      setTransportState("browser");
+      setError(null);
+      setErrorCodeState(null);
+      setPhase("idle");
+      scheduleListen(120);
+    }
+  }, [
+    clearListenTimer,
+    handleLiveClose,
+    handleLiveToolCalls,
+    handleLiveTurnComplete,
+    scheduleListen,
+    setError,
+    setInterim,
+    setPhase,
+    startLiveListenCap,
+    stopListening,
+  ]);
+
+  const beginLiveRef = useRef(beginLive);
+  beginLiveRef.current = beginLive;
 
   const handleRecording = useCallback(
     async (clip: RecordedClip) => {
@@ -551,6 +936,30 @@ export function useVoiceSession({
 
   const beginListening = useCallback(() => {
     if (!openRef.current) return;
+
+    clearMaxListenTimer();
+    setSaveRequested(false);
+
+    if (liveRef.current) {
+      // Resume the open Live session. setPhase turns the microphone back on.
+      clearListenTimer();
+      clearLiveFinishTimer();
+      speakTokenRef.current += 1;
+      cancelSpeech();
+      liveRef.current.resetTurn();
+      liveTurnRef.current = emptyLiveTurn();
+      setInterim("");
+      setError(null);
+      setErrorCodeState(null);
+      setPhase("listening");
+      startLiveListenCap();
+      return;
+    }
+
+    if (LIVE_ENABLED && liveAllowedRef.current && isMicrophoneSupported()) {
+      void beginLiveRef.current();
+      return;
+    }
 
     // A manual tap while typing still tries voice; an automatic turn stays off.
     const mode =
@@ -689,11 +1098,15 @@ export function useVoiceSession({
       setPhase("error");
     }, MAX_LISTEN_MS);
   }, [
+    beginLiveRef,
     clearListenTimer,
+    clearLiveFinishTimer,
+    clearMaxListenTimer,
     clearSilenceTimer,
     setError,
     setInterim,
     setPhase,
+    startLiveListenCap,
     stopListening,
   ]);
 
@@ -702,7 +1115,7 @@ export function useVoiceSession({
 
   const handleUtterance = useCallback(
     async (raw: string) => {
-      const text = raw.trim();
+      const text = normalizeVoiceCommand(raw);
       if (!text || !openRef.current) return;
       if (phaseRef.current === "thinking" || phaseRef.current === "saving") return;
 
@@ -750,6 +1163,22 @@ export function useVoiceSession({
 
     clearSilenceTimer();
 
+    if (liveRef.current) {
+      // Ask the server to finalise the turn now instead of waiting for its own
+      // silence window. The tool call or turnComplete resumes the UI.
+      liveRef.current.setMicEnabled(false);
+      setPhase("thinking");
+      clearLiveFinishTimer();
+      liveFinishTimerRef.current = window.setTimeout(() => {
+        liveFinishTimerRef.current = null;
+        if (!openRef.current || phaseRef.current !== "thinking") return;
+        // Nothing came back. Reopen the mic through the normal entry point so
+        // the turn buffers and the 20s cap are reset too.
+        beginListeningRef.current();
+      }, LIVE_FINISH_TIMEOUT_MS);
+      return;
+    }
+
     // Give the recogniser a final beat to settle the last word. A tap usually
     // lands while the tail of the sentence is still marked interim.
     const attempt = turnRef.current;
@@ -774,7 +1203,8 @@ export function useVoiceSession({
 
       void handleUtteranceRef.current(text);
     }, 160);
-  }, [clearSilenceTimer, setError, setPhase, stopListening]);
+  }, [clearLiveFinishTimer, clearSilenceTimer, setError, setPhase, stopListening]);
+  finishListeningRef.current = finishListening;
 
   const startListening = useCallback(() => {
     if (!openRef.current) return;
@@ -845,12 +1275,24 @@ export function useVoiceSession({
   const sendText = useCallback(
     (text: string) => {
       clearListenTimer();
+      clearLiveFinishTimer();
       speakTokenRef.current += 1;
       cancelSpeech();
       stopListening();
+      setSaveRequested(false);
+      // Typed input uses the stateless parser. If a live turn is in flight,
+      // close it so a late tool call cannot overwrite the typed result; in
+      // review there is nothing in flight, so keep the session for the next
+      // spoken correction.
+      if (phaseRef.current === "listening") {
+        stopLive();
+      } else {
+        liveRef.current?.resetTurn();
+      }
+      liveTurnRef.current = emptyLiveTurn();
       void handleUtteranceRef.current(text);
     },
-    [clearListenTimer, stopListening]
+    [clearListenTimer, clearLiveFinishTimer, stopListening, stopLive]
   );
 
   // Start a fresh one-shot capture whenever the sheet opens. There is no spoken
@@ -890,24 +1332,28 @@ export function useVoiceSession({
     }
 
     clearListenTimer();
+    stopLive();
     if (phaseRef.current === "listening") {
       stopListening();
       setPhase("idle");
     }
-  }, [listenMode, clearListenTimer, setPhase, stopListening]);
+  }, [listenMode, clearListenTimer, setPhase, stopListening, stopLive]);
 
   useEffect(() => {
     return () => {
       stopListening();
+      stopLive();
       cancelSpeech();
     };
-  }, [stopListening]);
+  }, [stopListening, stopLive]);
 
   const missing = draft ? missingVoiceSlots(draft) : [];
   const ready = draft != null && missing.length === 0;
 
   return {
     phase,
+    transport,
+    saveRequested,
     messages,
     interim,
     draft,

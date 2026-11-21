@@ -12,10 +12,11 @@ interface VoiceOrbProps {
 
 const LABELS: Record<VoicePhase, string> = {
   idle: "Start listening",
+  connecting: "Connecting",
   listening: "Finish listening",
   thinking: "Thinking",
   speaking: "Speaking. Tap to interrupt.",
-  review: "Say a correction",
+  review: "Tap the mic to correct",
   saving: "Saving the transaction",
   done: "Add another transaction",
   error: "Try listening again",
@@ -24,7 +25,7 @@ const LABELS: Record<VoicePhase, string> = {
 export function VoiceOrb({ phase, onTap, compact = false }: VoiceOrbProps) {
   const listening = phase === "listening";
   const speaking = phase === "speaking";
-  const busy = phase === "thinking" || phase === "saving";
+  const busy = phase === "thinking" || phase === "connecting" || phase === "saving";
   const iconClass = compact ? "size-6" : "size-9";
 
   return (

@@ -292,46 +292,52 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
     session.ready && (session.phase === "review" || session.phase === "error");
 
   const statusText =
-    session.phase === "listening"
-      ? session.interim
-        ? "Hearing you…"
-        : "Listening…"
-      : session.phase === "thinking"
-        ? "Reading that…"
-        : session.phase === "speaking"
-          ? "One more detail"
-          : session.phase === "review"
-            ? session.ready
-              ? "Ready to save"
-              : "One more detail"
-            : session.phase === "saving"
-              ? "Adding…"
-              : session.phase === "done"
-                ? "Added"
-                : session.phase === "error"
-                  ? "Something went wrong"
-                  : "Tap to talk";
+    session.phase === "connecting"
+      ? "Connecting…"
+      : session.phase === "listening"
+        ? session.interim
+          ? "Hearing you…"
+          : "Listening…"
+        : session.phase === "thinking"
+          ? "Reading that…"
+          : session.phase === "speaking"
+            ? "One more detail"
+            : session.phase === "review"
+              ? session.ready
+                ? "Ready to save"
+                : "One more detail"
+              : session.phase === "saving"
+                ? "Adding…"
+                : session.phase === "done"
+                  ? "Added"
+                  : session.phase === "error"
+                    ? "Something went wrong"
+                    : "Tap to talk";
 
   const subtext =
     session.phase === "error"
       ? (session.error ?? "Tap the orb to try again, or type instead.")
-      : session.phase === "listening"
-        ? "Speak naturally. Pause when you're done, or tap the mic."
-        : session.phase === "thinking"
-          ? "Working out the details."
-          : session.phase === "speaking"
-            ? "Tap the orb to interrupt, or answer below."
-            : session.phase === "review"
-              ? session.ready
-                ? "Tap Save, or say a correction."
-                : showAmount
-                  ? "Tell me the amount, or type it below."
-                  : "Pick one below, or say it."
-              : session.phase === "saving"
-                ? "Saving to your space."
-                : session.phase === "done"
-                  ? "It's in your activity."
-                  : "Try: samosa for 50 cash";
+      : session.phase === "connecting"
+        ? "Opening a live microphone."
+        : session.phase === "listening"
+          ? "Speak naturally. Pause when you're done, or tap the mic."
+          : session.phase === "thinking"
+            ? "Working out the details."
+            : session.phase === "speaking"
+              ? "Tap the orb to interrupt, or answer below."
+              : session.phase === "review"
+                ? session.ready
+                  ? session.saveRequested
+                    ? "Tap Save to add it, or tap the mic to correct."
+                    : "Tap Save, or tap the mic to correct."
+                  : showAmount
+                    ? "Tell me the amount, or type it below."
+                    : "Pick one below, or tap the mic to say it."
+                : session.phase === "saving"
+                  ? "Saving to your space."
+                  : session.phase === "done"
+                    ? "It's in your activity."
+                    : "Try: samosa for 50 cash";
 
   const slotFooter = showAmount ? (
     <div className="flex flex-col gap-2">
@@ -385,7 +391,15 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
         <Button variant="outline" size="lg" className="flex-1" onClick={onClose}>
           Cancel
         </Button>
-        <Button size="lg" className="flex-[1.4]" onClick={session.confirm}>
+        <Button
+          size="lg"
+          className={cn(
+            "flex-[1.4]",
+            session.saveRequested &&
+              "ring-2 ring-primary/50 ring-offset-2 ring-offset-background"
+          )}
+          onClick={session.confirm}
+        >
           <Check className="mr-2 size-4" />
           Save transaction
         </Button>
@@ -484,8 +498,9 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
         </div>
       )}
       <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
-        Speech is handled by your browser or recorded as a short clip. Clips go to our AI
-        provider for transcription; Ledg never stores audio.
+        {session.transport === "live"
+          ? "Speech is streamed to Google's Gemini Live API for transcription. Ledg never stores audio."
+          : "Speech is handled by your browser or recorded as a short clip. Clips go to our AI provider for transcription; Ledg never stores audio."}
       </p>
     </div>
   );
