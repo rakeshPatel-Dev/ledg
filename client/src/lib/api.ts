@@ -22,6 +22,7 @@ import type {
   TransactionInput,
   TransactionQuery,
   TransactionUpdateInput,
+  VoiceLiveToken,
   VoiceTurnInput,
   VoiceTurnResult,
   VoiceAudioTurnInput,
@@ -464,6 +465,17 @@ export function createApi() {
         }),
     },
     voice: {
+      /**
+       * Short-lived token for a direct browser-to-Google Live session. A 503
+       * here is expected when the key, quota, or feature flag is missing, and
+       * the caller falls back to Web Speech.
+       */
+      liveToken: (signal?: AbortSignal) =>
+        request<VoiceLiveToken>("/voice/live-token", {
+          method: "POST",
+          body: JSON.stringify({}),
+          signal,
+        }),
       turn: (input: VoiceTurnInput) =>
         request<VoiceTurnResult>("/voice/turn", {
           method: "POST",
