@@ -113,6 +113,16 @@ describe("voice rule parser", () => {
     expect(confirmed.draft).toEqual(first.draft);
   });
 
+  it("confirms bare save commands", () => {
+    const first = turn("samosa for 20 cash");
+
+    for (const phrase of ["save", "save it", "save this", "done"]) {
+      const confirmed = turn(phrase, first.draft);
+      expect(confirmed.intent).toBe("confirm");
+      expect(confirmed.draft).toEqual(first.draft);
+    }
+  });
+
   it("treats 'yes, make it 60' as a correction, not a confirmation", () => {
     const first = turn("samosa for 20 cash");
     const corrected = turn("yes, make it 60", first.draft);
