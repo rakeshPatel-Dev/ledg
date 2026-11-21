@@ -351,17 +351,17 @@ Rules:
 
 Checked 2026-11-20 against live catalogs:
 
-| Provider              | Result                                                                                                                                   |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Provider              | Result                                                                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Edge TTS              | **Chosen.** Free, no key, natural female `en-IN-NeerjaNeural`, ~0.3–1s uncached and instant on a cache hit. Unofficial, so the device voice is the fallback. |
-| OpenRouter            | No free TTS. 477 models, 15 free, but the only free audio-output models are Lyria music. `fish-audio/*` and `heygen/*` IDs do not exist. |
-| Fish Audio            | Free plan is personal-use only; API is pay-as-you-go.                                                                                    |
-| HeyGen                | Voice is part of the avatar/video product, not a standalone TTS API.                                                                     |
-| Gemini TTS            | Good quality, but the free tier allows only 10 clips per day — one conversation can exhaust it.                                          |
-| Cloudflare Workers AI | MeloTTS deprecated 2026-11-20; Whisper remains useful for STT.                                                                           |
-| Groq Orpheus          | $22 per 1M characters; not a free tier.                                                                                                  |
-| NVIDIA NIM Chatterbox | Available, but needs a new NVIDIA account/key.                                                                                           |
-| Kokoro/Piper          | Genuinely free and private, but adds a large model/runtime to the API host. A later option if hosted TTS becomes unacceptable.           |
+| OpenRouter            | No free TTS. 477 models, 15 free, but the only free audio-output models are Lyria music. `fish-audio/*` and `heygen/*` IDs do not exist.                     |
+| Fish Audio            | Free plan is personal-use only; API is pay-as-you-go.                                                                                                        |
+| HeyGen                | Voice is part of the avatar/video product, not a standalone TTS API.                                                                                         |
+| Gemini TTS            | Good quality, but the free tier allows only 10 clips per day — one conversation can exhaust it.                                                              |
+| Cloudflare Workers AI | MeloTTS deprecated 2026-11-20; Whisper remains useful for STT.                                                                                               |
+| Groq Orpheus          | $22 per 1M characters; not a free tier.                                                                                                                      |
+| NVIDIA NIM Chatterbox | Available, but needs a new NVIDIA account/key.                                                                                                               |
+| Kokoro/Piper          | Genuinely free and private, but adds a large model/runtime to the API host. A later option if hosted TTS becomes unacceptable.                               |
 
 ---
 
