@@ -15,6 +15,7 @@ import { logger } from "./config/logger.js";
 import { initErrorTracking } from "./config/error-tracking.js";
 import { errorHandler, notFoundHandler } from "./common/middlewares/error-handler.js";
 import { connectDatabase } from "./database/index.js";
+import { checkDatabase as checkPostgres } from "./db/client.js";
 import { csrfProtection } from "./common/middlewares/csrf.js";
 
 validateEnv();
@@ -148,10 +149,16 @@ app.use(async (_req, _res, next) => {
   }
 });
 
-app.get("/health", (_req, res) => {
+app.get("/health", async (_req, res) => {
+  // Mongo is still the primary store until the migration cutover. Report both
+  // so the new Postgres connection can be verified before Phase 2 lands.
+  const postgres = await checkPostgres();
   res.json({
     status: "ok",
-    db: { readyState: mongoose.connection.readyState },
+    db: {
+      postgres,
+      mongo: mongoose.connection.readyState,
+    },
   });
 });
 

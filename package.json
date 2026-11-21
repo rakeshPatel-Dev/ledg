@@ -23,7 +23,11 @@
     "start:server": "npm --prefix server run start",
     "typecheck": "npm run typecheck:client && npm run typecheck:server",
     "test": "npm --prefix server run test",
-    "seed": "npm run sync-shared && npm --prefix server run seed --"
+    "seed": "npm run sync-shared && npm --prefix server run seed --",
+    "db:generate": "npm --prefix server run db:generate",
+    "db:migrate": "npm --prefix server run db:migrate",
+    "db:studio": "npm --prefix server run db:studio",
+    "db:seed": "npm run sync-shared && npm --prefix server run db:seed"
   },
   "license": "ISC",
   "type": "module",
