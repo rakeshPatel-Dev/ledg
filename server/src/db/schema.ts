@@ -91,8 +91,11 @@ export const spaces = pgTable(
   },
   (t) => [
     index("spaces_owner_type_idx").on(t.ownerId, t.type),
-    index("spaces_is_shared_idx").on(t.isShared),
-    index("spaces_status_idx").on(t.status),
+    // Account deletion looks up the shared spaces a user owns; the partial
+    // index keeps that check cheap without indexing every personal space.
+    index("spaces_owner_shared_idx")
+      .on(t.ownerId)
+      .where(sql`${t.isShared}`),
     check("spaces_type_check", sql`${t.type} in (${inList(SPACE_TYPES)})`),
     check("spaces_status_check", sql`${t.status} in ('active', 'deleting')`),
     check(
@@ -155,8 +158,27 @@ export const transactions = pgTable(
     index("transactions_space_type_date_idx").on(t.spaceId, t.type, t.date.desc()),
     index("transactions_space_source_date_idx").on(t.spaceId, t.source, t.date.desc()),
     index("transactions_type_date_idx").on(t.type, t.date.desc()),
-    index("transactions_space_category_idx").on(t.spaceId, t.category),
+    index("transactions_space_category_date_idx").on(
+      t.spaceId,
+      t.category,
+      t.date.desc()
+    ),
     index("transactions_created_by_user_idx").on(t.createdByUserId),
+    // FK indexes for ON DELETE SET NULL; partial keeps them small because the
+    // vast majority of rows are manual transactions.
+    index("transactions_due_id_idx")
+      .on(t.dueId)
+      .where(sql`${t.dueId} is not null`),
+    // Keyword search uses ILIKE '%term%' on note and category, which a btree
+    // cannot serve. Trigram GIN indexes are created in 0003_indexes.sql.
+    index("transactions_note_trgm_idx").using(
+      "gin",
+      sql`${t.note} gin_trgm_ops`
+    ),
+    index("transactions_category_trgm_idx").using(
+      "gin",
+      sql`${t.category} gin_trgm_ops`
+    ),
     check("transactions_type_check", sql`${t.type} in (${inList(TRANSACTION_TYPES)})`),
     check("transactions_amount_check", sql`${t.amount} >= 0`),
     check(
@@ -206,7 +228,18 @@ export const debts = pgTable(
     index("debts_user_counterparty_idx").on(t.userId, t.counterpartyName),
     index("debts_user_due_date_idx").on(t.userId, t.dueDate),
     index("debts_user_date_idx").on(t.userId, t.date.desc()),
+    index("debts_user_direction_date_idx").on(t.userId, t.direction, t.date.desc()),
     index("debts_space_idx").on(t.spaceId),
+    index("debts_counterparty_linked_user_idx")
+      .on(t.counterpartyLinkedUserId)
+      .where(sql`${t.counterpartyLinkedUserId} is not null`),
+    index("debts_transaction_id_idx")
+      .on(t.transactionId)
+      .where(sql`${t.transactionId} is not null`),
+    index("debts_counterparty_name_trgm_idx").using(
+      "gin",
+      sql`${t.counterpartyName} gin_trgm_ops`
+    ),
     check("debts_direction_check", sql`${t.direction} in (${inList(DEBT_DIRECTIONS)})`),
     check("debts_status_check", sql`${t.status} in (${inList(DEBT_STATUSES)})`),
     check("debts_principal_check", sql`${t.principal} >= 0`),
@@ -239,6 +272,9 @@ export const debtSettlements = pgTable(
     index("debt_settlements_debt_date_idx").on(t.debtId, t.date.desc()),
     index("debt_settlements_user_idx").on(t.userId),
     index("debt_settlements_space_idx").on(t.spaceId),
+    index("debt_settlements_transaction_id_idx")
+      .on(t.transactionId)
+      .where(sql`${t.transactionId} is not null`),
     check("debt_settlements_amount_check", sql`${t.amount} >= 0`),
     check(
       "debt_settlements_payment_method_check",
@@ -274,10 +310,21 @@ export const spaceInvitations = pgTable(
     uniqueIndex("space_invitations_pending_unique")
       .on(t.spaceId, t.inviteeEmail)
       .where(sql`${t.status} = 'pending'`),
-    index("space_invitations_invitee_status_idx").on(t.inviteeEmail, t.status),
-    index("space_invitations_token_hash_idx").on(t.tokenHash),
+    index("space_invitations_invitee_status_expires_idx").on(
+      t.inviteeEmail,
+      t.status,
+      t.expiresAt
+    ),
+    // Token hashes are unique when present; pending email invitations have no
+    // token, so the uniqueness is partial.
+    uniqueIndex("space_invitations_token_hash_unique")
+      .on(t.tokenHash)
+      .where(sql`${t.tokenHash} is not null`),
     index("space_invitations_space_idx").on(t.spaceId),
     index("space_invitations_inviter_idx").on(t.inviterId),
+    index("space_invitations_invitee_id_idx")
+      .on(t.inviteeId)
+      .where(sql`${t.inviteeId} is not null`),
     check("space_invitations_role_check", sql`${t.role} = 'member'`),
     check(
       "space_invitations_status_check",
@@ -307,6 +354,8 @@ export const notifications = pgTable(
   (t) => [
     index("notifications_user_created_idx").on(t.userId, t.createdAt.desc()),
     index("notifications_user_read_idx").on(t.userId, t.read),
+    // Serves the pg_cron 90-day purge; the per-user index cannot.
+    index("notifications_created_idx").on(t.createdAt),
     check("notifications_type_check", sql`${t.type} in (${inList(NOTIFICATION_TYPES)})`),
   ]
 );
