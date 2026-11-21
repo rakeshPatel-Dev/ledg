@@ -47,6 +47,10 @@ export default defineConfig({
   // and the proxy is not used (Vite only runs during `vite dev`).
   server: {
     port: 5173,
+    // Temporary HTTPS tunnels (for testing the mic on a physical phone) send
+    // the tunnel hostname in the Host header. Vite blocks unknown hosts by
+    // default, so allow the quick-tunnel domain during development.
+    allowedHosts: [".trycloudflare.com"],
     proxy: {
       "/api": {
         target: process.env.API_URL ?? "http://localhost:3000",

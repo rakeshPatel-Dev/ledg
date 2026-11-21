@@ -48,9 +48,10 @@ const allowedOrigins = rawOrigins ? rawOrigins.split(",").map((o) => o.trim()) :
 
 const app = express();
 
-// Trust the first proxy hop (Vercel, ALB, nginx) so req.ip reflects the
-// real client IP — required for secure cookies and rate limiting.
-if (isProd) {
+// Trust the first proxy hop (Vercel, ALB, nginx, or a local HTTPS tunnel) so
+// req.ip reflects the real client IP — required for secure cookies and rate
+// limiting. TRUST_PROXY=1 enables the same behaviour for development tunnels.
+if (isProd || process.env.TRUST_PROXY === "1") {
   app.set("trust proxy", 1);
 }
 
