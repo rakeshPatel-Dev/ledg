@@ -83,13 +83,14 @@ export async function createLiveToken(): Promise<VoiceLiveToken> {
   if (!response.ok) {
     // Do not log the response body: it can echo request metadata, and status
     // plus request timing is enough to diagnose quota or configuration issues.
-    logger.warn({ status: response.status }, "Voice live: token endpoint rejected request");
+    logger.warn(
+      { status: response.status },
+      "Voice live: token endpoint rejected request"
+    );
     throw new ServiceUnavailableError("Live voice is unavailable.");
   }
 
-  const parsed = tokenResponseSchema.safeParse(
-    await response.json().catch(() => null)
-  );
+  const parsed = tokenResponseSchema.safeParse(await response.json().catch(() => null));
   if (!parsed.success) {
     logger.warn("Voice live: token response was not valid");
     throw new ServiceUnavailableError("Live voice is unavailable.");
