@@ -1,13 +1,9 @@
-import { Types } from "mongoose";
-
 import {
   ConflictError,
   NotFoundError,
   BadRequestError,
 } from "../../common/errors/index.js";
-import { SpaceModel, type SpaceDoc } from "./model.js";
 import * as spaceRepository from "./repository.js";
-import * as duesRepository from "../dues/repository.js";
 import { assertSpaceAccess, assertSpaceOwner } from "./access.js";
 import { inviteMember } from "../invitations/service.js";
 import * as notificationService from "../notifications/service.js";
@@ -15,7 +11,7 @@ import { invalidateDashboardCache } from "../analytics/cache.js";
 import { logger } from "../../config/logger.js";
 
 export interface UserContext {
-  userId: Types.ObjectId;
+  userId: string;
   email: string;
   name: string;
   username?: string | null;
@@ -42,7 +38,7 @@ export async function createUserSpace(
     monthlyBudget: data.monthlyBudget,
   });
 
-  const spaceId = String(space._id);
+  const spaceId = space.id;
   const invitationResults: Array<{
     identifier: string;
     status: "invited" | "failed";
@@ -72,8 +68,8 @@ export async function createUserSpace(
   const freshSpace = await spaceRepository.findSpaceById(spaceId, owner.userId);
 
   await invalidateDashboardCache([
-    String(owner.userId),
-    ...(freshSpace?.members ?? space.members ?? []).map((m) => String(m.userId)),
+    owner.userId,
+    ...(freshSpace?.members ?? space.members ?? []).map((m) => m.userId),
   ]);
 
   return {
@@ -82,13 +78,13 @@ export async function createUserSpace(
   };
 }
 
-export async function getUserSpaces(userId: Types.ObjectId) {
+export async function getUserSpaces(userId: string) {
   // The Personal space is created once when the user is created. Do not
   // recreate it here: deleting it must stay deleted.
   return spaceRepository.findSpacesForUser(userId);
 }
 
-export async function getUserSpace(userId: Types.ObjectId, spaceId: string) {
+export async function getUserSpace(userId: string, spaceId: string) {
   const access = await assertSpaceAccess(spaceId, userId);
   return {
     ...access.space,
@@ -97,9 +93,9 @@ export async function getUserSpace(userId: Types.ObjectId, spaceId: string) {
 }
 
 export async function updateUserSpace(
-  ownerId: Types.ObjectId,
+  ownerId: string,
   spaceId: string,
-  data: Record<string, unknown>
+  data: { name?: string; type?: string; monthlyBudget?: number | null }
 ) {
   await assertSpaceOwner(spaceId, ownerId);
 
@@ -113,7 +109,7 @@ export async function updateUserSpace(
 }
 
 export async function deleteUserSpace(
-  ownerId: Types.ObjectId,
+  ownerId: string,
   spaceId: string,
   confirmName: string
 ) {
@@ -137,12 +133,12 @@ export async function deleteUserSpace(
     // 3. Cascade delete dues and settlements. Transaction ids on these rows
     // point at the transactions removed above; leaving them behind would make
     // dues survive a deleted space.
-    const dues = await duesRepository.deleteDuesBySpaceIds([space._id]);
+    const dues = await spaceRepository.deleteDuesBySpace(space.id);
     deletedDebts = dues.debts;
     deletedSettlements = dues.settlements;
 
-    // 4. Cancel outstanding invitations
-    await spaceRepository.deleteInvitationsBySpace(spaceId);
+    // 4. Outstanding invitations are removed by the space_id FK cascade when
+    // the space is deleted below.
 
     // 5. Remove notifications that reference this space BEFORE notifying
     // members. Doing this after the notification would delete the
@@ -150,9 +146,7 @@ export async function deleteUserSpace(
     await spaceRepository.deleteNotificationsBySpace(spaceId);
 
     // 6. Notify remaining members
-    const otherMembers = (space.members || []).filter(
-      (m) => m.userId.toString() !== ownerId.toString()
-    );
+    const otherMembers = (space.members || []).filter((m) => m.userId !== ownerId);
 
     if (otherMembers.length > 0) {
       await notificationService
@@ -185,7 +179,7 @@ export async function deleteUserSpace(
 
   await invalidateDashboardCache([
     String(ownerId),
-    ...(space.members ?? []).map((m) => String(m.userId)),
+    ...(space.members ?? []).map((m) => m.userId),
   ]);
 
   return {
@@ -193,13 +187,11 @@ export async function deleteUserSpace(
     deletedTransactions,
     deletedDebts,
     deletedSettlements,
-    notifiedMembers: (space.members || []).filter(
-      (m) => m.userId.toString() !== ownerId.toString()
-    ).length,
+    notifiedMembers: (space.members || []).filter((m) => m.userId !== ownerId).length,
   };
 }
 
-export async function getSpaceMembers(userId: Types.ObjectId, spaceId: string) {
+export async function getSpaceMembers(userId: string, spaceId: string) {
   const access = await assertSpaceAccess(spaceId, userId);
   return access.space.members || [];
 }
@@ -220,28 +212,22 @@ export async function removeMember(
 ) {
   const space = await assertSpaceOwner(spaceId, owner.userId);
 
-  if (owner.userId.toString() === targetUserId) {
+  if (owner.userId === targetUserId) {
     throw new BadRequestError(
       "Space owner cannot be removed. Transfer ownership or delete the space."
     );
   }
 
-  const targetMember = (space.members || []).find(
-    (m) => m.userId.toString() === targetUserId
-  );
+  const targetMember = (space.members || []).find((m) => m.userId === targetUserId);
 
   if (!targetMember) {
     throw new NotFoundError("Member not found in this space");
   }
 
-  await SpaceModel.updateOne(
-    { _id: space._id },
-    { $pull: { members: { userId: targetMember.userId } } }
-  );
-
-  const freshSpace = await spaceRepository.findSpaceById(String(space._id));
-  const isShared = (freshSpace?.members || []).some((m) => m.role === "member");
-  await SpaceModel.updateOne({ _id: space._id }, { $set: { isShared } });
+  const freshSpace = await spaceRepository.removeMember(spaceId, targetMember.userId);
+  if (!freshSpace) {
+    throw new NotFoundError("Space");
+  }
 
   // Notify the removed member
   await notificationService
@@ -249,18 +235,18 @@ export async function removeMember(
       userId: targetMember.userId,
       type: "member_removed",
       data: {
-        spaceId: String(space._id),
+        spaceId: space.id,
         spaceName: space.name,
-        actorId: String(owner.userId),
+        actorId: owner.userId,
         actorName: owner.name,
       },
     })
     .catch((e) => logger.error({ error: e }, "Failed to notify removed member"));
 
   await invalidateDashboardCache([
-    String(owner.userId),
-    String(targetMember.userId),
-    ...(freshSpace?.members ?? []).map((m) => String(m.userId)),
+    owner.userId,
+    targetMember.userId,
+    ...(freshSpace?.members ?? []).map((m) => m.userId),
   ]);
 
   return { success: true, memberId: targetUserId };
@@ -273,40 +259,21 @@ export async function transferOwnership(
 ) {
   const space = await assertSpaceOwner(spaceId, owner.userId);
 
-  if (owner.userId.toString() === newOwnerUserId) {
+  if (owner.userId === newOwnerUserId) {
     throw new BadRequestError("You are already the owner of this space");
   }
 
-  const newOwnerMember = (space.members || []).find(
-    (m) => m.userId.toString() === newOwnerUserId
-  );
+  const newOwnerMember = (space.members || []).find((m) => m.userId === newOwnerUserId);
 
   if (!newOwnerMember) {
     throw new BadRequestError("Target user must be an active member of this space");
   }
 
-  // Atomically update single document
-  const updatedMembers = space.members.map((m) => {
-    if (m.userId.toString() === owner.userId.toString()) {
-      return { ...m, role: "member" as const };
-    }
-    if (m.userId.toString() === newOwnerUserId) {
-      return { ...m, role: "owner" as const };
-    }
-    return m;
-  });
-
-  const updated = await SpaceModel.findOneAndUpdate(
-    { _id: space._id, ownerId: owner.userId },
-    {
-      $set: {
-        ownerId: new Types.ObjectId(newOwnerUserId),
-        members: updatedMembers,
-        isShared: true,
-      },
-    },
-    { returnDocument: "after" }
-  ).lean();
+  const updated = await spaceRepository.transferOwnership(
+    spaceId,
+    owner.userId,
+    newOwnerUserId
+  );
 
   if (!updated) {
     throw new NotFoundError("Space");
@@ -315,13 +282,13 @@ export async function transferOwnership(
   // Notify new owner and former owner only
   await Promise.allSettled([
     notificationService.notify({
-      userId: new Types.ObjectId(newOwnerUserId),
+      userId: newOwnerUserId,
       type: "ownership_transferred",
       variant: "to_new_owner",
       data: {
-        spaceId: String(space._id),
+        spaceId: space.id,
         spaceName: space.name,
-        actorId: String(owner.userId),
+        actorId: owner.userId,
         actorName: owner.name,
       },
     }),
@@ -330,7 +297,7 @@ export async function transferOwnership(
       type: "ownership_transferred",
       variant: "to_former_owner",
       data: {
-        spaceId: String(space._id),
+        spaceId: space.id,
         spaceName: space.name,
         actorId: String(newOwnerUserId),
         actorName: newOwnerMember.name,
@@ -339,11 +306,7 @@ export async function transferOwnership(
     }),
   ]);
 
-  return {
-    ...updated,
-    id: String(updated._id),
-    role: "member",
-  } as unknown as SpaceDoc;
+  return { ...updated, role: "member" as const };
 }
 
 export async function leaveSpace(user: UserContext, spaceId: string) {
@@ -357,14 +320,10 @@ export async function leaveSpace(user: UserContext, spaceId: string) {
 
   const space = access.space;
 
-  await SpaceModel.updateOne(
-    { _id: space._id },
-    { $pull: { members: { userId: user.userId } } }
-  );
-
-  const freshSpace = await spaceRepository.findSpaceById(String(space._id));
-  const isShared = (freshSpace?.members || []).some((m) => m.role === "member");
-  await SpaceModel.updateOne({ _id: space._id }, { $set: { isShared } });
+  const freshSpace = await spaceRepository.removeMember(spaceId, user.userId);
+  if (!freshSpace) {
+    throw new NotFoundError("Space");
+  }
 
   // Notify owner and remaining members
   const recipientIds = (freshSpace?.members || []).map((m) => m.userId);
@@ -374,9 +333,9 @@ export async function leaveSpace(user: UserContext, spaceId: string) {
         recipientIds,
         type: "member_left",
         data: {
-          spaceId: String(space._id),
+          spaceId: space.id,
           spaceName: space.name,
-          actorId: String(user.userId),
+          actorId: user.userId,
           actorName: user.name,
         },
       })
@@ -384,8 +343,8 @@ export async function leaveSpace(user: UserContext, spaceId: string) {
   }
 
   await invalidateDashboardCache([
-    String(user.userId),
-    ...(freshSpace?.members ?? []).map((m) => String(m.userId)),
+    user.userId,
+    ...(freshSpace?.members ?? []).map((m) => m.userId),
   ]);
 
   return { success: true, spaceId };

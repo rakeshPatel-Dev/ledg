@@ -1,5 +1,3 @@
-import type { Types } from "mongoose";
-
 import * as spaceRepository from "../spaces/repository.js";
 import * as analyticsRepository from "./repository.js";
 import type {
@@ -40,15 +38,12 @@ const EMPTY_DASHBOARD: DashboardSummary = {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-async function resolveSpaceIds(
-  spaceId: string,
-  userId: Types.ObjectId
-): Promise<Types.ObjectId[]> {
+async function resolveSpaceIds(spaceId: string, userId: string): Promise<string[]> {
   if (spaceId === "all") {
     return spaceRepository.findSpaceIdsForUser(userId);
   }
   const access = await assertSpaceAccess(spaceId, userId);
-  return [access.space._id];
+  return [access.space.id];
 }
 
 type Period = "today" | "month" | "3months" | "year" | "all" | "custom";
@@ -338,7 +333,7 @@ function buildInsights(
 // ─── Service Functions ────────────────────────────────────────────────────────
 
 export async function getAnalyticsSummary(
-  ownerId: Types.ObjectId,
+  ownerId: string,
   spaceId: string,
   period: Period = "month",
   options?: DateRangeOptions
@@ -409,7 +404,7 @@ export async function getAnalyticsSummary(
 }
 
 export async function getAnalyticsRecurring(
-  ownerId: Types.ObjectId,
+  ownerId: string,
   spaceId: string,
   minCount: number = 2,
   limit: number = 20
@@ -420,7 +415,7 @@ export async function getAnalyticsRecurring(
 
 // ─── Dashboard Summary (single endpoint for all dashboard data) ────────────
 
-export async function getDashboardSummary(ownerId: Types.ObjectId) {
+export async function getDashboardSummary(ownerId: string) {
   const cacheKey = String(ownerId);
   const cached = await getCachedDashboard<DashboardSummary>(cacheKey);
   if (cached) return cached;

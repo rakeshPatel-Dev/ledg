@@ -1,5 +1,3 @@
-import { Types } from "mongoose";
-
 import {
   BadRequestError,
   ConflictError,
@@ -7,10 +5,14 @@ import {
   NotFoundError,
 } from "../../common/errors/index.js";
 
-import { SpaceModel } from "../spaces/model.js";
-import { UserModel } from "../users/model.js";
-import { SpaceInvitationModel, type SpaceInvitationDoc } from "./model.js";
+import * as spaceRepository from "../spaces/repository.js";
+import {
+  findUserByEmail,
+  findUserById,
+  findUserByUsername,
+} from "../users/repository.js";
 import * as invitationRepo from "./repository.js";
+import type { InvitationRecord } from "./repository.js";
 import * as notificationService from "../notifications/service.js";
 import { sendInvitationEmail, getFrontendBaseUrl } from "../../lib/email.js";
 import { logger } from "../../config/logger.js";
@@ -20,14 +22,14 @@ const MAX_PENDING_PER_OWNER = 20;
 const INVITE_EXPIRY_DAYS = 7;
 
 export interface InviterContext {
-  userId: Types.ObjectId;
+  userId: string;
   name: string;
   email: string;
   username?: string | null;
 }
 
 export interface InviteeContext {
-  userId: Types.ObjectId;
+  userId: string;
   name: string;
   email: string;
   username?: string | null;
@@ -36,7 +38,7 @@ export interface InviteeContext {
 export interface ResolvedInvitee {
   email: string;
   username: string | null;
-  userId: Types.ObjectId | null;
+  userId: string | null;
 }
 
 /**
@@ -65,19 +67,19 @@ export async function resolveInviteeIdentifier(
       );
     }
 
-    const user = await UserModel.findOne({ username: cleanUsername }).lean();
+    const user = await findUserByUsername(cleanUsername);
     if (!user || !user.email) {
       throw new NotFoundError(`User with username "@${cleanUsername}"`);
     }
 
-    if (user._id.toString() === inviter.userId.toString()) {
+    if (user.id === inviter.userId) {
       throw new ConflictError("You cannot invite yourself to your space");
     }
 
     return {
       email: user.email.toLowerCase(),
-      username: user.username ?? null,
-      userId: user._id,
+      username: user.username,
+      userId: user.id,
     };
   }
 
@@ -102,17 +104,12 @@ export async function inviteMember(
   inviter: InviterContext,
   spaceId: string,
   inviteeIdentifier: string
-): Promise<{ invitation: SpaceInvitationDoc; emailSent: boolean }> {
+): Promise<{ invitation: InvitationRecord; emailSent: boolean }> {
   const resolved = await resolveInviteeIdentifier(inviteeIdentifier, inviter);
   const normalizedEmail = resolved.email;
 
   // Load space and verify ownership
-  const space = await SpaceModel.findOne({
-    _id: spaceId,
-    ownerId: inviter.userId,
-    status: { $ne: "deleting" },
-  });
-
+  const space = await spaceRepository.findSpaceById(spaceId, inviter.userId);
   if (!space) {
     throw new NotFoundError("Space");
   }
@@ -126,9 +123,9 @@ export async function inviteMember(
 
   // Check if already a member
   const alreadyMember = space.members.some(
-    (m: { email: string; userId: Types.ObjectId }) =>
-      m.email.toLowerCase() === normalizedEmail ||
-      (resolved.userId != null && m.userId.toString() === resolved.userId.toString())
+    (member) =>
+      member.email.toLowerCase() === normalizedEmail ||
+      (resolved.userId != null && member.userId === resolved.userId)
   );
   if (alreadyMember) {
     throw new ConflictError("User is already a member of this space");
@@ -136,18 +133,14 @@ export async function inviteMember(
 
   // Check if pending invitation already exists for this space + email.
   // A refresh consumes no new slot, so it bypasses the booking cap below.
-  let invitation = await SpaceInvitationModel.findOne({
-    spaceId: space._id,
-    inviteeEmail: normalizedEmail,
-    status: "pending",
-  });
+  let invitation = await invitationRepo.findPendingInvitation(space.id, normalizedEmail);
 
   // Reserve slots for outstanding pending invites so an owner can't book more
   // invitations than the space can ever accept (soft limiter — no atomic
   // reservation, but combined with the atomic accept cap it prevents
   // over-booking).
   if (!invitation) {
-    const pendingCount = await invitationRepo.countPendingInvitationsBySpace(space._id);
+    const pendingCount = await invitationRepo.countPendingInvitationsBySpace(space.id);
     if (space.members.length + pendingCount >= MAX_MEMBERS_PER_SPACE) {
       throw new ConflictError(
         `Space is full or has outstanding invitations covering the remaining ${MAX_MEMBERS_PER_SPACE - space.members.length} slot(s)`
@@ -171,19 +164,19 @@ export async function inviteMember(
 
   if (invitation) {
     // Refresh token, expiry and identity snapshots
-    invitation.tokenHash = tokenHash;
-    invitation.expiresAt = expiresAt;
-    invitation.inviterName = inviter.name;
-    invitation.inviterUsername = inviter.username ?? invitation.inviterUsername;
-    invitation.inviteeUsername = resolved.username ?? invitation.inviteeUsername;
-    if (resolved.userId) {
-      invitation.inviteeId = resolved.userId;
-    }
-    invitation.spaceName = space.name;
-    await invitation.save();
+    invitation =
+      (await invitationRepo.updateInvitation(invitation.id, {
+        tokenHash,
+        expiresAt,
+        inviterName: inviter.name,
+        inviterUsername: inviter.username ?? invitation.inviterUsername,
+        inviteeUsername: resolved.username ?? invitation.inviteeUsername,
+        inviteeId: resolved.userId ?? invitation.inviteeId,
+        spaceName: space.name,
+      })) ?? invitation;
   } else {
-    invitation = await SpaceInvitationModel.create({
-      spaceId: space._id,
+    invitation = await invitationRepo.createInvitation({
+      spaceId: space.id,
       spaceName: space.name,
       inviterId: inviter.userId,
       inviterName: inviter.name,
@@ -192,8 +185,6 @@ export async function inviteMember(
       inviteeEmail: normalizedEmail,
       inviteeId: resolved.userId,
       inviteeUsername: resolved.username,
-      role: "member",
-      status: "pending",
       tokenHash,
       expiresAt,
     });
@@ -219,39 +210,35 @@ export async function inviteMember(
 
   // Check if invitee is an existing registered user and create in-app notification
   const existingUser = resolved.userId
-    ? await UserModel.findById(resolved.userId).lean()
-    : await UserModel.findOne({ email: normalizedEmail }).lean();
+    ? await findUserById(resolved.userId)
+    : await findUserByEmail(normalizedEmail);
 
   if (existingUser) {
     // Email-only invites of registered users have no username snapshot until now.
     if (existingUser.username && invitation.inviteeUsername !== existingUser.username) {
-      invitation.inviteeUsername = existingUser.username;
-      if (!invitation.inviteeId) invitation.inviteeId = existingUser._id;
-      await invitation.save();
+      invitation =
+        (await invitationRepo.updateInvitation(invitation.id, {
+          inviteeUsername: existingUser.username,
+          inviteeId: invitation.inviteeId ?? existingUser.id,
+        })) ?? invitation;
     }
 
     await notificationService
       .notify({
-        userId: existingUser._id,
+        userId: existingUser.id,
         type: "space_invite",
         data: {
-          spaceId: String(space._id),
+          spaceId: space.id,
           spaceName: space.name,
-          invitationId: String(invitation._id),
-          actorId: String(inviter.userId),
+          invitationId: invitation.id,
+          actorId: inviter.userId,
           actorName: inviter.name,
         },
       })
       .catch((e) => logger.error({ error: e }, "In-app invite notify failed"));
   }
 
-  return {
-    invitation: {
-      ...invitation.toObject(),
-      id: String(invitation._id),
-    } as unknown as SpaceInvitationDoc,
-    emailSent,
-  };
+  return { invitation, emailSent };
 }
 
 /**
@@ -277,7 +264,7 @@ export async function getInvitationPreviewByToken(rawToken: string) {
       /(.{2})(.*)(?=@)/,
       (_, a, b) => a + "*".repeat(b.length)
     ),
-    inviteeId: invitation.inviteeId ? String(invitation.inviteeId) : null,
+    inviteeId: invitation.inviteeId ?? null,
     inviteeUsername: invitation.inviteeUsername ?? null,
     expiresAt: invitation.expiresAt.toISOString(),
   };
@@ -288,11 +275,7 @@ export async function getInvitationPreviewByToken(rawToken: string) {
  */
 export async function acceptInvitationByToken(rawToken: string, user: InviteeContext) {
   const tokenHash = invitationRepo.hashToken(rawToken);
-  const invitation = await SpaceInvitationModel.findOne({
-    tokenHash,
-    status: "pending",
-    expiresAt: { $gt: new Date() },
-  });
+  const invitation = await invitationRepo.findInvitationByTokenHash(tokenHash);
 
   if (!invitation) {
     throw new NotFoundError(
@@ -303,7 +286,7 @@ export async function acceptInvitationByToken(rawToken: string, user: InviteeCon
   // Recipient authorization check
   if (
     invitation.inviteeEmail.toLowerCase() !== user.email.toLowerCase() &&
-    (!invitation.inviteeId || invitation.inviteeId.toString() !== user.userId.toString())
+    (!invitation.inviteeId || invitation.inviteeId !== user.userId)
   ) {
     throw new ForbiddenError(
       `This invitation was sent to ${invitation.inviteeEmail}. Please log in with that account to accept.`
@@ -317,13 +300,12 @@ export async function acceptInvitationByToken(rawToken: string, user: InviteeCon
  * Accepts an invitation by invitation ID (from in-app notifications/pending list).
  */
 export async function acceptInvitationById(invitationId: string, user: InviteeContext) {
-  const invitation = await SpaceInvitationModel.findOne({
-    _id: invitationId,
-    status: "pending",
-    expiresAt: { $gt: new Date() },
-  });
-
-  if (!invitation) {
+  const invitation = await invitationRepo.findInvitationById(invitationId);
+  if (
+    !invitation ||
+    invitation.status !== "pending" ||
+    invitation.expiresAt <= new Date()
+  ) {
     throw new NotFoundError(
       "This invitation is invalid, expired, or has already been used"
     );
@@ -332,7 +314,7 @@ export async function acceptInvitationById(invitationId: string, user: InviteeCo
   // Recipient authorization check
   if (
     invitation.inviteeEmail.toLowerCase() !== user.email.toLowerCase() &&
-    (!invitation.inviteeId || invitation.inviteeId.toString() !== user.userId.toString())
+    (!invitation.inviteeId || invitation.inviteeId !== user.userId)
   ) {
     throw new ForbiddenError(
       `This invitation was sent to ${invitation.inviteeEmail}. Please log in with that account to accept.`
@@ -345,82 +327,37 @@ export async function acceptInvitationById(invitationId: string, user: InviteeCo
 /**
  * Shared atomic acceptance transition, membership update, and notifications.
  */
-async function executeAcceptance(invitation: SpaceInvitationDoc, user: InviteeContext) {
-  // Check member cap on space atomically
-  const space = await SpaceModel.findOne({
-    _id: invitation.spaceId,
-    status: { $ne: "deleting" },
-  });
+async function executeAcceptance(invitation: InvitationRecord, user: InviteeContext) {
+  const result = await spaceRepository.addMemberWithCap(
+    invitation.spaceId,
+    {
+      userId: user.userId,
+      email: user.email,
+      name: user.name,
+      username: user.username ?? null,
+    },
+    MAX_MEMBERS_PER_SPACE
+  );
 
-  if (!space) {
+  if (result === "missing") {
     throw new NotFoundError("The space for this invitation no longer exists");
   }
-
-  if (space.members.length >= MAX_MEMBERS_PER_SPACE) {
+  if (result === "full") {
     throw new ConflictError(
       `This space has already reached the maximum capacity of ${MAX_MEMBERS_PER_SPACE} members`
     );
   }
 
-  // Check if already in space
-  const isAlreadyIn = space.members.some(
-    (m: { userId: Types.ObjectId }) => m.userId.toString() === user.userId.toString()
-  );
-
-  if (!isAlreadyIn) {
-    // Atomically enforce the member cap and dedupe membership so concurrent
-    // accepts can never push a space past its limit (decision #12).
-    const pushResult = await SpaceModel.updateOne(
-      {
-        _id: space._id,
-        status: { $ne: "deleting" },
-        "members.userId": { $ne: user.userId },
-        $expr: { $lt: [{ $size: "$members" }, MAX_MEMBERS_PER_SPACE] },
-      },
-      {
-        $push: {
-          members: {
-            userId: user.userId,
-            email: user.email.toLowerCase(),
-            name: user.name,
-            username: user.username ?? null,
-            role: "member",
-            joinedAt: new Date(),
-          },
-        },
-        $set: { isShared: true },
-      }
-    );
-
-    if (pushResult.matchedCount === 0) {
-      // Either a concurrent accept already added the user, or the space is full.
-      const current = await SpaceModel.findById(space._id).lean();
-      const nowMember =
-        current &&
-        current.members.some(
-          (m: { userId: Types.ObjectId }) =>
-            m.userId.toString() === user.userId.toString()
-        );
-
-      if (!nowMember) {
-        throw new ConflictError(
-          `This space has already reached the maximum capacity of ${MAX_MEMBERS_PER_SPACE} members`
-        );
-      }
-    }
-  }
-
   // Atomic state transition on invitation
-  await SpaceInvitationModel.updateOne(
-    { _id: invitation._id },
-    {
-      $set: {
-        status: "accepted",
-        inviteeId: user.userId,
-      },
-      $unset: { tokenHash: "" },
-    }
-  );
+  await invitationRepo.updateInvitation(invitation.id, {
+    status: "accepted",
+    inviteeId: user.userId,
+    tokenHash: null,
+  });
+
+  const space = await spaceRepository.findSpaceById(invitation.spaceId);
+  const spaceName = space?.name ?? invitation.spaceName;
+  const spaceId = invitation.spaceId;
 
   // Notify owner
   await notificationService
@@ -428,23 +365,21 @@ async function executeAcceptance(invitation: SpaceInvitationDoc, user: InviteeCo
       userId: invitation.inviterId,
       type: "invite_accepted",
       data: {
-        spaceId: String(space._id),
-        spaceName: space.name,
-        invitationId: String(invitation._id),
-        actorId: String(user.userId),
+        spaceId,
+        spaceName,
+        invitationId: invitation.id,
+        actorId: user.userId,
         actorName: user.name,
       },
     })
     .catch((e) => logger.error({ error: e }, "Failed to notify owner on accept"));
 
   // Notify other existing members
-  const otherMemberIds = space.members
+  const otherMemberIds = (space?.members ?? [])
     .filter(
-      (m: { userId: Types.ObjectId }) =>
-        m.userId.toString() !== user.userId.toString() &&
-        m.userId.toString() !== invitation.inviterId.toString()
+      (member) => member.userId !== user.userId && member.userId !== invitation.inviterId
     )
-    .map((m: { userId: Types.ObjectId }) => m.userId);
+    .map((member) => member.userId);
 
   if (otherMemberIds.length > 0) {
     await notificationService
@@ -452,9 +387,9 @@ async function executeAcceptance(invitation: SpaceInvitationDoc, user: InviteeCo
         recipientIds: otherMemberIds,
         type: "member_joined",
         data: {
-          spaceId: String(space._id),
-          spaceName: space.name,
-          actorId: String(user.userId),
+          spaceId,
+          spaceName,
+          actorId: user.userId,
           actorName: user.name,
         },
       })
@@ -463,8 +398,8 @@ async function executeAcceptance(invitation: SpaceInvitationDoc, user: InviteeCo
 
   return {
     success: true,
-    spaceId: String(space._id),
-    spaceName: space.name,
+    spaceId,
+    spaceName,
   };
 }
 
@@ -472,12 +407,8 @@ async function executeAcceptance(invitation: SpaceInvitationDoc, user: InviteeCo
  * Rejects an invitation by ID.
  */
 export async function rejectInvitation(invitationId: string, user: InviteeContext) {
-  const invitation = await SpaceInvitationModel.findOne({
-    _id: invitationId,
-    status: "pending",
-  });
-
-  if (!invitation) {
+  const invitation = await invitationRepo.findInvitationById(invitationId);
+  if (!invitation || invitation.status !== "pending") {
     throw new NotFoundError("Invitation");
   }
 
@@ -491,11 +422,7 @@ export async function rejectInvitation(invitationId: string, user: InviteeContex
  */
 export async function rejectInvitationByToken(rawToken: string, user: InviteeContext) {
   const tokenHash = invitationRepo.hashToken(rawToken);
-  const invitation = await SpaceInvitationModel.findOne({
-    tokenHash,
-    status: "pending",
-    expiresAt: { $gt: new Date() },
-  });
+  const invitation = await invitationRepo.findInvitationByTokenHash(tokenHash);
 
   if (!invitation) {
     throw new NotFoundError("Invitation");
@@ -504,21 +431,19 @@ export async function rejectInvitationByToken(rawToken: string, user: InviteeCon
   return executeRejection(invitation, user);
 }
 
-async function executeRejection(invitation: SpaceInvitationDoc, user: InviteeContext) {
+async function executeRejection(invitation: InvitationRecord, user: InviteeContext) {
   if (
     invitation.inviteeEmail.toLowerCase() !== user.email.toLowerCase() &&
-    (!invitation.inviteeId || invitation.inviteeId.toString() !== user.userId.toString())
+    (!invitation.inviteeId || invitation.inviteeId !== user.userId)
   ) {
     throw new ForbiddenError("You are not authorized to decline this invitation");
   }
 
-  await SpaceInvitationModel.updateOne(
-    { _id: invitation._id },
-    {
-      $set: { status: "rejected", inviteeId: user.userId },
-      $unset: { tokenHash: "" },
-    }
-  );
+  await invitationRepo.updateInvitation(invitation.id, {
+    status: "rejected",
+    inviteeId: user.userId,
+    tokenHash: null,
+  });
 
   // Notify owner
   await notificationService
@@ -526,10 +451,10 @@ async function executeRejection(invitation: SpaceInvitationDoc, user: InviteeCon
       userId: invitation.inviterId,
       type: "invite_rejected",
       data: {
-        spaceId: String(invitation.spaceId),
+        spaceId: invitation.spaceId,
         spaceName: invitation.spaceName,
-        invitationId: String(invitation._id),
-        actorId: String(user.userId),
+        invitationId: invitation.id,
+        actorId: user.userId,
         actorName: user.name,
       },
     })
@@ -541,11 +466,8 @@ async function executeRejection(invitation: SpaceInvitationDoc, user: InviteeCon
 /**
  * Owner resends invitation (re-mints token, rotates hash, sends email inline).
  */
-export async function resendInvitation(invitationId: string, ownerId: Types.ObjectId) {
-  const invitation = await SpaceInvitationModel.findOne({
-    _id: invitationId,
-  });
-
+export async function resendInvitation(invitationId: string, ownerId: string) {
+  const invitation = await invitationRepo.findInvitationById(invitationId);
   if (!invitation) {
     throw new NotFoundError("Invitation");
   }
@@ -553,10 +475,7 @@ export async function resendInvitation(invitationId: string, ownerId: Types.Obje
   // Authorize by the CURRENT owner of the space, not the original inviter:
   // after an ownership transfer the previous owner must not be able to mint
   // fresh tokens, and the new owner must be able to manage old invitations.
-  const space = await SpaceModel.findOne({
-    _id: invitation.spaceId,
-    ownerId,
-  });
+  const space = await spaceRepository.findSpaceById(invitation.spaceId, ownerId);
   if (!space) {
     throw new ForbiddenError("Only the current space owner can resend invitations");
   }
@@ -568,45 +487,38 @@ export async function resendInvitation(invitationId: string, ownerId: Types.Obje
   const { rawToken, tokenHash } = invitationRepo.generateInviteToken();
   const expiresAt = new Date(Date.now() + INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
 
-  invitation.tokenHash = tokenHash;
-  invitation.expiresAt = expiresAt;
-  await invitation.save();
+  const updated =
+    (await invitationRepo.updateInvitation(invitation.id, {
+      tokenHash,
+      expiresAt,
+    })) ?? invitation;
 
   const acceptUrl = `${getFrontendBaseUrl()}/invite/${rawToken}`;
   let emailSent = false;
 
   try {
     await sendInvitationEmail({
-      to: invitation.inviteeEmail,
-      spaceName: invitation.spaceName,
-      inviterName: invitation.inviterName,
+      to: updated.inviteeEmail,
+      spaceName: updated.spaceName,
+      inviterName: updated.inviterName,
       acceptUrl,
     });
     emailSent = true;
   } catch (err) {
     logger.error(
-      { error: err, email: invitation.inviteeEmail },
+      { error: err, email: updated.inviteeEmail },
       "Resend invitation email failed"
     );
   }
 
-  return {
-    invitation: {
-      ...invitation.toObject(),
-      id: String(invitation._id),
-    } as unknown as SpaceInvitationDoc,
-    emailSent,
-  };
+  return { invitation: updated, emailSent };
 }
 
 /**
  * Owner cancels / revokes invitation.
  */
-export async function cancelInvitation(invitationId: string, ownerId: Types.ObjectId) {
-  const invitation = await SpaceInvitationModel.findOne({
-    _id: invitationId,
-  });
-
+export async function cancelInvitation(invitationId: string, ownerId: string) {
+  const invitation = await invitationRepo.findInvitationById(invitationId);
   if (!invitation) {
     throw new NotFoundError("Invitation");
   }
@@ -614,39 +526,28 @@ export async function cancelInvitation(invitationId: string, ownerId: Types.Obje
   // Authorize by the CURRENT owner of the space, not the original inviter
   // (same rationale as resendInvitation — ownership may have been transferred
   // after the invite was sent).
-  const space = await SpaceModel.findOne({
-    _id: invitation.spaceId,
-    ownerId,
-  });
+  const space = await spaceRepository.findSpaceById(invitation.spaceId, ownerId);
   if (!space) {
     throw new ForbiddenError("Only the current space owner can cancel invitations");
   }
 
-  await SpaceInvitationModel.updateOne(
-    { _id: invitation._id, status: "pending" },
-    {
-      $set: { status: "canceled" },
-      $unset: { tokenHash: "" },
-    }
-  );
+  await invitationRepo.updateInvitation(invitation.id, {
+    status: "canceled",
+    tokenHash: null,
+  });
 
   return { success: true, id: invitationId };
 }
 
 export async function listPendingInvitationsForEmail(
   inviteeEmail: string,
-  userId?: Types.ObjectId
+  userId?: string
 ) {
   return invitationRepo.findPendingInvitationsByEmail(inviteeEmail, userId);
 }
 
-export async function listPendingForSpace(spaceId: string, ownerId: Types.ObjectId) {
-  const space = await SpaceModel.findOne({
-    _id: spaceId,
-    ownerId,
-    status: { $ne: "deleting" },
-  });
-
+export async function listPendingForSpace(spaceId: string, ownerId: string) {
+  const space = await spaceRepository.findSpaceById(spaceId, ownerId);
   if (!space) {
     throw new NotFoundError("Space");
   }

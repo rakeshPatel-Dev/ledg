@@ -1,19 +1,17 @@
-import { Types } from "mongoose";
-
 import {
   BadRequestError,
   ConflictError,
   NotFoundError,
 } from "../../common/errors/index.js";
-import { TransactionModel } from "../transactions/model.js";
-import type { TransactionDoc } from "../transactions/model.js";
+import { db } from "../../db/client.js";
 import * as transactionRepository from "../transactions/repository.js";
+import type { TransactionRecord } from "../transactions/repository.js";
 import { getUserContext } from "../transactions/user-context.js";
 import * as spaceRepository from "../spaces/repository.js";
 import * as duesRepository from "./repository.js";
+import type { DebtRecord, SettlementRecord } from "./repository.js";
 import { invalidateDashboardCache } from "../analytics/cache.js";
 import { logger } from "../../config/logger.js";
-import type { DebtDoc, DebtSettlementDoc } from "./model.js";
 import type {
   Debt,
   DebtCreateInput,
@@ -27,60 +25,67 @@ import type {
   Transaction,
 } from "../../shared/index.js";
 
-function toLinkedTransactionDto(doc: TransactionDoc): Transaction {
+function toLinkedTransactionDto(record: TransactionRecord): Transaction {
   return {
-    ...doc,
-    id: String(doc._id),
-    spaceId: String(doc.spaceId),
-    dueId: doc.dueId ? String(doc.dueId) : null,
-  } as unknown as Transaction;
+    id: record.id,
+    spaceId: record.spaceId,
+    category: record.category,
+    type: record.type,
+    amount: record.amount,
+    note: record.note,
+    date: record.date.toISOString(),
+    paymentMethod: record.paymentMethod,
+    source: record.source,
+    dueId: record.dueId,
+    createdBy: record.createdBy,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+  };
 }
 
 function toDebtDto(
-  doc: DebtDoc,
-  settlements?: DebtSettlementDoc[],
-  linkedTransactions?: TransactionDoc[]
+  record: DebtRecord,
+  settlements?: SettlementRecord[],
+  linkedTransactions?: TransactionRecord[]
 ): Debt {
   return {
-    id: String(doc._id),
-    userId: String(doc.userId),
-    spaceId: String(doc.spaceId),
-    direction: doc.direction,
+    id: record.id,
+    userId: record.userId,
+    spaceId: record.spaceId,
+    direction: record.direction,
     counterparty: {
-      name: doc.counterparty.name,
-      phone: doc.counterparty.phone ?? undefined,
-      linkedUserId: doc.counterparty.linkedUserId
-        ? String(doc.counterparty.linkedUserId)
-        : null,
+      name: record.counterparty.name,
+      phone: record.counterparty.phone ?? undefined,
+      linkedUserId: record.counterparty.linkedUserId,
     },
-    principal: doc.principal,
-    date: doc.date.toISOString(),
-    dueDate: doc.dueDate ? doc.dueDate.toISOString() : null,
-    note: doc.note ?? "",
-    transactionId: doc.transactionId ? String(doc.transactionId) : undefined,
-    status: doc.status,
-    settledAmount: doc.settledAmount ?? 0,
+    principal: record.principal,
+    date: record.date.toISOString(),
+    dueDate: record.dueDate ? record.dueDate.toISOString() : null,
+    note: record.note,
+    transactionId: record.transactionId ?? undefined,
+    status: record.status,
+    settledAmount: record.settledAmount,
     settlements: settlements ? settlements.map(toSettlementDto) : undefined,
     linkedTransactions: linkedTransactions
       ? linkedTransactions.map(toLinkedTransactionDto)
       : undefined,
-    createdAt: doc.createdAt.toISOString(),
-    updatedAt: doc.updatedAt.toISOString(),
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
   };
 }
 
-function toSettlementDto(doc: DebtSettlementDoc): DebtSettlement {
+function toSettlementDto(record: SettlementRecord): DebtSettlement {
   return {
-    id: String(doc._id),
-    debtId: String(doc.debtId),
-    userId: String(doc.userId),
-    spaceId: String(doc.spaceId),
-    amount: doc.amount,
-    date: doc.date.toISOString(),
-    paymentMethod: doc.paymentMethod ?? null,
-    note: doc.note ?? "",
-    transactionId: doc.transactionId ? String(doc.transactionId) : undefined,
-    createdAt: doc.createdAt.toISOString(),
+    id: record.id,
+    debtId: record.debtId,
+    userId: record.userId,
+    spaceId: record.spaceId,
+    amount: record.amount,
+    date: record.date.toISOString(),
+    paymentMethod: record.paymentMethod,
+    note: record.note,
+    transactionId: record.transactionId ?? undefined,
+    createdAt: record.createdAt.toISOString(),
   };
 }
 
@@ -90,22 +95,16 @@ function toSettlementDto(doc: DebtSettlementDoc): DebtSettlement {
  * affected space — not just the actor. P&L totals exclude dues, but the cache
  * still needs invalidating.
  */
-async function invalidateDuesDashboards(
-  userId: Types.ObjectId,
-  spaceId: Types.ObjectId
-): Promise<void> {
+async function invalidateDuesDashboards(userId: string, spaceId: string): Promise<void> {
   const memberIds = await spaceRepository.findMemberUserIds(spaceId);
-  await invalidateDashboardCache([String(userId), ...memberIds]);
+  await invalidateDashboardCache([userId, ...memberIds]);
 }
 
-async function resolveUserSpace(
-  userId: Types.ObjectId,
-  spaceId?: string
-): Promise<Types.ObjectId> {
+async function resolveUserSpace(userId: string, spaceId?: string): Promise<string> {
   if (spaceId) {
     const space = await spaceRepository.findSpaceById(spaceId, userId);
     if (!space) throw new NotFoundError("Space");
-    return space._id;
+    return space.id;
   }
 
   const spaces = await spaceRepository.findSpacesByOwner(userId);
@@ -113,14 +112,11 @@ async function resolveUserSpace(
     throw new NotFoundError("No space found for user");
   }
 
-  const personal = spaces.find((s) => s.type === "personal");
-  return personal ? personal._id : spaces[0]._id;
+  const personal = spaces.find((space) => space.type === "personal");
+  return personal ? personal.id : spaces[0].id;
 }
 
-export async function createDue(
-  userId: Types.ObjectId,
-  input: DebtCreateInput
-): Promise<Debt> {
+export async function createDue(userId: string, input: DebtCreateInput): Promise<Debt> {
   const spaceId = await resolveUserSpace(userId, input.spaceId);
   const user = await getUserContext(userId);
 
@@ -134,57 +130,65 @@ export async function createDue(
     ? `Lent to ${input.counterparty.name}`
     : `Borrowed from ${input.counterparty.name}`;
 
-  const transaction = await TransactionModel.create({
-    spaceId,
-    type: txnType,
-    category: txnCategory,
-    amount: input.principal,
-    date: txnDate,
-    paymentMethod: input.paymentMethod ?? null,
-    note: input.note?.trim() || defaultNote,
-    source: "dues",
-    createdBy: {
-      userId: user.userId,
-      name: user.name,
-      email: user.email,
-      username: user.username,
-    },
-  });
+  const debt = await db.transaction(async (tx) => {
+    const created = await duesRepository.createDebt(
+      {
+        userId,
+        spaceId,
+        direction: input.direction,
+        counterparty: {
+          name: input.counterparty.name.trim(),
+          phone: input.counterparty.phone?.trim() || null,
+          linkedUserId: input.counterparty.linkedUserId ?? null,
+        },
+        principal: input.principal,
+        date: txnDate,
+        dueDate: input.dueDate ? new Date(input.dueDate) : null,
+        note: input.note?.trim() || "",
+        transactionId: null,
+        status: "open",
+        settledAmount: 0,
+      },
+      tx
+    );
 
-  const debtDoc = await duesRepository.createDebt({
-    userId,
-    spaceId,
-    direction: input.direction,
-    counterparty: {
-      name: input.counterparty.name.trim(),
-      phone: input.counterparty.phone?.trim() || null,
-      linkedUserId: input.counterparty.linkedUserId
-        ? new Types.ObjectId(input.counterparty.linkedUserId)
-        : null,
-    },
-    principal: input.principal,
-    date: txnDate,
-    dueDate: input.dueDate ? new Date(input.dueDate) : null,
-    note: input.note?.trim() || "",
-    transactionId: transaction._id,
-    status: "open",
-    settledAmount: 0,
-  });
+    const transaction = await transactionRepository.createTransaction(
+      {
+        spaceId,
+        type: txnType,
+        category: txnCategory,
+        amount: input.principal,
+        date: txnDate,
+        paymentMethod: input.paymentMethod ?? null,
+        note: input.note?.trim() || defaultNote,
+        source: "dues",
+        dueId: created.id,
+        createdBy: {
+          userId: user.userId,
+          name: user.name,
+          email: user.email,
+          username: user.username,
+        },
+      },
+      tx
+    );
 
-  // Stamp the ledger row with the due it belongs to. The debt needs its _id
-  // first, which is why this is a second write rather than part of create().
-  await TransactionModel.updateOne(
-    { _id: transaction._id },
-    { $set: { dueId: debtDoc._id } }
-  );
+    const linked = await duesRepository.updateDebt(
+      created.id,
+      userId,
+      { transactionId: transaction.id },
+      tx
+    );
+    return linked ?? created;
+  });
 
   await invalidateDuesDashboards(userId, spaceId);
 
-  return toDebtDto(debtDoc);
+  return toDebtDto(debt);
 }
 
 export async function listDues(
-  userId: Types.ObjectId,
+  userId: string,
   query: DuesQuery
 ): Promise<PaginatedResult<Debt>> {
   const { items, total } = await duesRepository.findDebtsByUser(userId, {
@@ -199,7 +203,7 @@ export async function listDues(
   const pageSize = query.pageSize ?? 20;
 
   return {
-    items: items.map((d) => toDebtDto(d)),
+    items: items.map((debt) => toDebtDto(debt)),
     total,
     page,
     pageSize,
@@ -207,7 +211,7 @@ export async function listDues(
   };
 }
 
-export async function getDue(userId: Types.ObjectId, debtId: string): Promise<Debt> {
+export async function getDue(userId: string, debtId: string): Promise<Debt> {
   const debt = await duesRepository.findDebtById(debtId, userId);
   if (!debt) {
     throw new NotFoundError("Due");
@@ -217,24 +221,24 @@ export async function getDue(userId: Types.ObjectId, debtId: string): Promise<De
   const transactionIds = [
     debt.transactionId,
     ...settlements.map((settlement) => settlement.transactionId),
-  ].filter((id): id is Types.ObjectId => Boolean(id));
+  ].filter((id): id is string => Boolean(id));
 
   const transactions = await transactionRepository.findTransactionsByIds(transactionIds);
-  const byId = new Map(transactions.map((txn) => [String(txn._id), txn]));
+  const byId = new Map(transactions.map((txn) => [txn.id, txn]));
 
   // Opening entry first, then settlements newest-first to match the timeline.
   const ordered = [
-    debt.transactionId ? byId.get(String(debt.transactionId)) : undefined,
+    debt.transactionId ? byId.get(debt.transactionId) : undefined,
     ...settlements.map((settlement) =>
-      settlement.transactionId ? byId.get(String(settlement.transactionId)) : undefined
+      settlement.transactionId ? byId.get(settlement.transactionId) : undefined
     ),
-  ].filter((txn): txn is TransactionDoc => Boolean(txn));
+  ].filter((txn): txn is TransactionRecord => Boolean(txn));
 
   return toDebtDto(debt, settlements, ordered);
 }
 
 export async function updateDue(
-  userId: Types.ObjectId,
+  userId: string,
   debtId: string,
   input: DebtUpdateInput
 ): Promise<Debt> {
@@ -247,7 +251,7 @@ export async function updateDue(
     throw new BadRequestError("No changes provided");
   }
 
-  const update: Partial<DebtDoc> = {};
+  const update: duesRepository.UpdateDebtInput = {};
 
   if (input.counterparty) {
     update.counterparty = {
@@ -256,14 +260,12 @@ export async function updateDue(
       linkedUserId:
         input.counterparty.linkedUserId !== undefined
           ? input.counterparty.linkedUserId
-            ? new Types.ObjectId(input.counterparty.linkedUserId)
-            : null
-          : (debt.counterparty.linkedUserId ?? null),
+          : debt.counterparty.linkedUserId,
     };
   }
 
   if (input.principal !== undefined) {
-    const settled = debt.settledAmount ?? 0;
+    const settled = debt.settledAmount;
     if (input.principal + 0.001 < settled) {
       throw new BadRequestError(
         `Principal cannot be less than Rs. ${settled} already settled. Undo settlements first.`
@@ -280,46 +282,49 @@ export async function updateDue(
   }
   if (input.note !== undefined) update.note = input.note.trim();
 
-  const updated = await duesRepository.updateDebt(debtId, userId, update);
+  const updated = await db.transaction(async (tx) => {
+    const next = await duesRepository.updateDebt(debtId, userId, update, tx);
+    if (!next) return null;
+
+    // The due is the source of truth for its opening ledger entry. Settlement
+    // entries are not touched here; they are corrected by undoing a settlement.
+    if (debt.transactionId) {
+      const linked = await transactionRepository.findTransactionById(
+        debt.transactionId,
+        debt.spaceId
+      );
+
+      if (linked) {
+        const name = next.counterparty.name;
+        const defaultNote =
+          next.direction === "lent" ? `Lent to ${name}` : `Borrowed from ${name}`;
+        const nameChanged =
+          Boolean(input.counterparty) &&
+          input.counterparty!.name.trim() !== debt.counterparty.name;
+
+        await transactionRepository.updateTransaction(linked.id, linked.spaceId, {
+          amount: next.principal,
+          date: next.date,
+          ...(input.paymentMethod !== undefined
+            ? { paymentMethod: input.paymentMethod }
+            : {}),
+          ...(input.note !== undefined || nameChanged
+            ? { note: next.note || defaultNote }
+            : {}),
+        });
+      } else {
+        logger.warn(
+          { debtId, transactionId: debt.transactionId },
+          "Opening transaction missing while updating due"
+        );
+      }
+    }
+
+    return next;
+  });
+
   if (!updated) {
     throw new NotFoundError("Due");
-  }
-
-  // The due is the source of truth for its opening ledger entry. Settlement
-  // entries are not touched here; they are corrected by undoing a settlement.
-  if (debt.transactionId) {
-    const linked = await TransactionModel.findOne({
-      _id: debt.transactionId,
-      source: "dues",
-    });
-
-    if (linked) {
-      const name = updated.counterparty.name;
-      const defaultNote =
-        updated.direction === "lent" ? `Lent to ${name}` : `Borrowed from ${name}`;
-      const nameChanged =
-        Boolean(input.counterparty) &&
-        input.counterparty!.name.trim() !== debt.counterparty.name;
-
-      const txnUpdate: Record<string, unknown> = {
-        amount: updated.principal,
-        date: updated.date,
-      };
-
-      if (input.paymentMethod !== undefined) {
-        txnUpdate.paymentMethod = input.paymentMethod;
-      }
-      if (input.note !== undefined || nameChanged) {
-        txnUpdate.note = updated.note || defaultNote;
-      }
-
-      await TransactionModel.updateOne({ _id: linked._id }, { $set: txnUpdate });
-    } else {
-      logger.warn(
-        { debtId, transactionId: String(debt.transactionId) },
-        "Opening transaction missing while updating due"
-      );
-    }
   }
 
   const settlements = await duesRepository.findSettlementsByDebt(debtId);
@@ -329,7 +334,7 @@ export async function updateDue(
 }
 
 export async function settleDue(
-  userId: Types.ObjectId,
+  userId: string,
   debtId: string,
   input: DebtSettlementInput
 ): Promise<{ settlement: DebtSettlement; debt: Debt }> {
@@ -362,57 +367,69 @@ export async function settleDue(
     ? `Settlement from ${debt.counterparty.name}`
     : `Settlement to ${debt.counterparty.name}`;
 
-  const transaction = await TransactionModel.create({
-    spaceId: debt.spaceId,
-    type: txnType,
-    category: txnCategory,
-    amount: input.amount,
-    date: settleDate,
-    paymentMethod: input.paymentMethod ?? null,
-    note: input.note?.trim() || defaultNote,
-    source: "dues",
-    dueId: debt._id,
-    createdBy: {
-      userId: user.userId,
-      name: user.name,
-      email: user.email,
-      username: user.username,
-    },
-  });
+  const result = await db.transaction(async (tx) => {
+    const transaction = await transactionRepository.createTransaction(
+      {
+        spaceId: debt.spaceId,
+        type: txnType,
+        category: txnCategory,
+        amount: input.amount,
+        date: settleDate,
+        paymentMethod: input.paymentMethod ?? null,
+        note: input.note?.trim() || defaultNote,
+        source: "dues",
+        dueId: debt.id,
+        createdBy: {
+          userId: user.userId,
+          name: user.name,
+          email: user.email,
+          username: user.username,
+        },
+      },
+      tx
+    );
 
-  const settlementDoc = await duesRepository.createSettlement({
-    debtId: debt._id,
-    userId,
-    spaceId: debt.spaceId,
-    amount: input.amount,
-    date: settleDate,
-    paymentMethod: input.paymentMethod ?? null,
-    note: input.note?.trim() || "",
-    transactionId: transaction._id,
-  });
+    const settlement = await duesRepository.createSettlement(
+      {
+        debtId: debt.id,
+        userId,
+        spaceId: debt.spaceId,
+        amount: input.amount,
+        date: settleDate,
+        paymentMethod: input.paymentMethod ?? null,
+        note: input.note?.trim() || "",
+        transactionId: transaction.id,
+      },
+      tx
+    );
 
-  const settlements = await duesRepository.findSettlementsByDebt(debt._id);
-  const newSettledAmount = settlements.reduce((sum, s) => sum + s.amount, 0);
-  const roundedSettled = Math.round(newSettledAmount * 100) / 100;
+    const settlements = await duesRepository.findSettlementsByDebt(debt.id, tx);
+    const roundedSettled =
+      Math.round(settlements.reduce((sum, row) => sum + row.amount, 0) * 100) / 100;
 
-  const newStatus: DebtStatus =
-    roundedSettled >= debt.principal ? "settled" : "partially_settled";
+    const newStatus: DebtStatus =
+      roundedSettled >= debt.principal ? "settled" : "partially_settled";
 
-  const updatedDebt = await duesRepository.updateDebt(debt._id, userId, {
-    settledAmount: roundedSettled,
-    status: newStatus,
+    const updatedDebt = await duesRepository.updateDebt(
+      debt.id,
+      userId,
+      { settledAmount: roundedSettled, status: newStatus },
+      tx
+    );
+
+    return { settlement, settlements, debt: updatedDebt ?? debt };
   });
 
   await invalidateDuesDashboards(userId, debt.spaceId);
 
   return {
-    settlement: toSettlementDto(settlementDoc),
-    debt: toDebtDto(updatedDebt ?? debt, settlements),
+    settlement: toSettlementDto(result.settlement),
+    debt: toDebtDto(result.debt, result.settlements),
   };
 }
 
 export async function undoSettlement(
-  userId: Types.ObjectId,
+  userId: string,
   debtId: string,
   settlementId: string
 ): Promise<Debt> {
@@ -430,38 +447,49 @@ export async function undoSettlement(
     throw new NotFoundError("Settlement");
   }
 
-  // Delete linked transaction if exists
-  if (settlement.transactionId) {
-    await TransactionModel.deleteOne({ _id: settlement.transactionId });
-  }
+  const result = await db.transaction(async (tx) => {
+    if (settlement.transactionId) {
+      await transactionRepository.deleteTransaction(
+        settlement.transactionId,
+        debt.spaceId,
+        tx
+      );
+    }
 
-  // Delete settlement
-  await duesRepository.deleteSettlement(settlementId, debtId, userId);
+    await duesRepository.deleteSettlement(settlementId, debtId, userId, tx);
 
-  // Recalculate settlements
-  const remainingSettlements = await duesRepository.findSettlementsByDebt(debtId);
-  const newSettledAmount = remainingSettlements.reduce((sum, s) => sum + s.amount, 0);
-  const roundedSettled = Math.round(newSettledAmount * 100) / 100;
+    const remainingSettlements = await duesRepository.findSettlementsByDebt(debtId, tx);
+    const roundedSettled =
+      Math.round(remainingSettlements.reduce((sum, row) => sum + row.amount, 0) * 100) /
+      100;
 
-  let newStatus: DebtStatus = "open";
-  if (roundedSettled >= debt.principal) {
-    newStatus = "settled";
-  } else if (roundedSettled > 0) {
-    newStatus = "partially_settled";
-  }
+    let newStatus: DebtStatus = "open";
+    if (roundedSettled >= debt.principal) {
+      newStatus = "settled";
+    } else if (roundedSettled > 0) {
+      newStatus = "partially_settled";
+    }
 
-  const updatedDebt = await duesRepository.updateDebt(debtId, userId, {
-    settledAmount: roundedSettled,
-    status: newStatus,
+    const updatedDebt = await duesRepository.updateDebt(
+      debtId,
+      userId,
+      { settledAmount: roundedSettled, status: newStatus },
+      tx
+    );
+
+    return {
+      debt: updatedDebt ?? debt,
+      settlements: remainingSettlements,
+    };
   });
 
   await invalidateDuesDashboards(userId, debt.spaceId);
 
-  return toDebtDto(updatedDebt ?? debt, remainingSettlements);
+  return toDebtDto(result.debt, result.settlements);
 }
 
 export async function deleteDue(
-  userId: Types.ObjectId,
+  userId: string,
   debtId: string
 ): Promise<{ id: string; deletedSettlements: number; deletedTransactions: number }> {
   const debt = await duesRepository.findDebtById(debtId, userId);
@@ -472,32 +500,37 @@ export async function deleteDue(
   const settlements = await duesRepository.findSettlementsByDebt(debtId);
   const transactionIds = [
     ...new Set(
-      [debt.transactionId, ...settlements.map((settlement) => settlement.transactionId)]
-        .filter((id): id is Types.ObjectId => Boolean(id))
-        .map((id) => String(id))
+      [
+        debt.transactionId,
+        ...settlements.map((settlement) => settlement.transactionId),
+      ].filter((id): id is string => Boolean(id))
     ),
   ];
 
-  // Document rows go first: if the ledger cleanup then fails, the remaining
-  // transactions are still visible for the user to remove by hand.
-  const deletedSettlements = await duesRepository.deleteSettlementsByDebt(debtId);
-  await duesRepository.deleteDebt(debtId, userId);
+  const result = await db.transaction(async (tx) => {
+    // Ledger rows go first so the debt can be removed without leaving orphaned
+    // transactions; settlements cascade with the debt.
+    const deletedTransactions = await transactionRepository.deleteTransactionsByIds(
+      transactionIds,
+      tx
+    );
+    const deleted = await duesRepository.deleteDebt(debtId, userId, tx);
+    return { deleted, deletedTransactions };
+  });
 
-  let deletedTransactions = 0;
-  if (transactionIds.length > 0) {
-    const result = await TransactionModel.deleteMany({ _id: { $in: transactionIds } });
-    deletedTransactions = result.deletedCount ?? 0;
+  if (!result.deleted) {
+    throw new NotFoundError("Due");
   }
 
   await invalidateDuesDashboards(userId, debt.spaceId);
 
   return {
     id: debtId,
-    deletedSettlements,
-    deletedTransactions,
+    deletedSettlements: settlements.length,
+    deletedTransactions: result.deletedTransactions,
   };
 }
 
-export async function getDuesSummary(userId: Types.ObjectId): Promise<DuesSummary> {
+export async function getDuesSummary(userId: string): Promise<DuesSummary> {
   return duesRepository.getDuesSummary(userId);
 }

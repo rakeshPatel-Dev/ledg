@@ -1,13 +1,79 @@
-import { Types } from "mongoose";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  lte,
+  ne,
+  or,
+  type SQL,
+} from "drizzle-orm";
 
-import { TransactionModel, type TransactionDoc } from "./model.js";
+import { db, type DatabaseExecutor } from "../../db/client.js";
+import { transactions } from "../../db/schema.js";
+import type {
+  PaymentMethod,
+  TransactionSource,
+  TransactionType,
+} from "../../shared/index.js";
 
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export interface TransactionCreatedBy {
+  userId: string;
+  name: string;
+  email: string;
+  username: string | null;
+}
+
+export interface TransactionRecord {
+  id: string;
+  spaceId: string;
+  category: string;
+  type: TransactionType;
+  amount: number;
+  note: string;
+  date: Date;
+  paymentMethod: PaymentMethod | null;
+  source: TransactionSource;
+  dueId: string | null;
+  createdBy: TransactionCreatedBy;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CreateTransactionInput {
+  spaceId: string;
+  category: string;
+  type: TransactionType;
+  amount: number;
+  note?: string;
+  date: Date | string;
+  paymentMethod?: PaymentMethod | null;
+  source?: TransactionSource;
+  dueId?: string | null;
+  createdBy: {
+    userId: string;
+    name: string;
+    email: string;
+    username?: string | null;
+  };
+}
+
+export interface TransactionUpdate {
+  category?: string;
+  type?: TransactionType;
+  amount?: number;
+  note?: string;
+  date?: Date | string;
+  paymentMethod?: PaymentMethod | null;
+  source?: TransactionSource;
+  dueId?: string | null;
 }
 
 export interface TransactionQuery {
-  spaceId: Types.ObjectId;
+  spaceId: string;
   category?: string;
   type?: string;
   dateFrom?: Date;
@@ -17,56 +83,116 @@ export interface TransactionQuery {
   pageSize?: number;
 }
 
+type TransactionRow = typeof transactions.$inferSelect;
+
+function toDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
+}
+
+/** Escapes LIKE wildcards so a keyword is matched literally. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+function toRecord(row: TransactionRow): TransactionRecord {
+  return {
+    id: row.id,
+    spaceId: row.spaceId,
+    category: row.category,
+    type: row.type as TransactionType,
+    amount: row.amount,
+    note: row.note,
+    date: row.date,
+    paymentMethod: row.paymentMethod as PaymentMethod | null,
+    source: row.source as TransactionSource,
+    dueId: row.dueId,
+    createdBy: {
+      userId: row.createdByUserId,
+      name: row.createdByName,
+      email: row.createdByEmail,
+      username: row.createdByUsername,
+    },
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toRow(input: CreateTransactionInput) {
+  return {
+    spaceId: input.spaceId,
+    category: input.category,
+    type: input.type,
+    amount: input.amount,
+    note: input.note ?? "",
+    date: toDate(input.date),
+    paymentMethod: input.paymentMethod ?? null,
+    source: input.source ?? "manual",
+    dueId: input.dueId ?? null,
+    createdByUserId: input.createdBy.userId,
+    createdByName: input.createdBy.name,
+    createdByEmail: input.createdBy.email.toLowerCase(),
+    createdByUsername: input.createdBy.username ?? null,
+  };
+}
+
+function toUpdateRow(data: TransactionUpdate) {
+  return {
+    ...(data.category !== undefined ? { category: data.category } : {}),
+    ...(data.type !== undefined ? { type: data.type } : {}),
+    ...(data.amount !== undefined ? { amount: data.amount } : {}),
+    ...(data.note !== undefined ? { note: data.note } : {}),
+    ...(data.date !== undefined ? { date: toDate(data.date) } : {}),
+    ...(data.paymentMethod !== undefined ? { paymentMethod: data.paymentMethod } : {}),
+    ...(data.source !== undefined ? { source: data.source } : {}),
+    ...(data.dueId !== undefined ? { dueId: data.dueId } : {}),
+    updatedAt: new Date(),
+  };
+}
+
 export async function createTransaction(
-  data: Record<string, unknown>
-): Promise<TransactionDoc> {
-  const doc = await TransactionModel.create(data);
-  return toTransactionDto(doc.toObject());
+  input: CreateTransactionInput,
+  executor: DatabaseExecutor = db
+): Promise<TransactionRecord> {
+  const [row] = await executor.insert(transactions).values(toRow(input)).returning();
+  return toRecord(row);
 }
 
 /**
- * Insert many transactions in chunks. `ordered: false` lets valid rows land
- * even if one document fails validation; the caller reports the shortfall.
- * The inserted ids are returned so an import can be undone.
+ * Insert many transactions in chunks. A failing chunk falls back to per-row
+ * inserts so valid rows still land, matching the old unordered `insertMany`
+ * behavior; the caller reports the shortfall. The inserted ids are returned so
+ * an import can be undone.
  */
 export async function createManyTransactions(
-  docs: Record<string, unknown>[]
+  inputs: CreateTransactionInput[]
 ): Promise<{ inserted: number; ids: string[] }> {
-  if (docs.length === 0) return { inserted: 0, ids: [] };
+  if (inputs.length === 0) return { inserted: 0, ids: [] };
 
   const CHUNK_SIZE = 500;
   let inserted = 0;
   const ids: string[] = [];
 
-  for (let i = 0; i < docs.length; i += CHUNK_SIZE) {
-    const chunk = docs.slice(i, i + CHUNK_SIZE);
+  for (let i = 0; i < inputs.length; i += CHUNK_SIZE) {
+    const chunk = inputs.slice(i, i + CHUNK_SIZE);
     try {
-      const result = await TransactionModel.insertMany(chunk, {
-        ordered: false,
-      });
-      inserted += result.length;
-      ids.push(...result.map((doc) => String(doc._id)));
-    } catch (error) {
-      // BulkWriteError carries how many documents made it in before the
-      // failures; keep those and let the caller report the rest. Mongoose
-      // exposes insertedDocs for unordered inserts, while the driver reports
-      // insertedIds on the result.
-      const bulk = error as {
-        result?: {
-          insertedCount?: number;
-          insertedIds?: Record<string, unknown> | Map<string, unknown>;
-        };
-        insertedDocs?: Array<{ _id?: unknown }>;
-      };
-      inserted += bulk.result?.insertedCount ?? bulk.insertedDocs?.length ?? 0;
-
-      const insertedIds = bulk.result?.insertedIds;
-      if (insertedIds instanceof Map) {
-        ids.push(...[...insertedIds.values()].map((id) => String(id)));
-      } else if (insertedIds) {
-        ids.push(...Object.values(insertedIds).map((id) => String(id)));
-      } else {
-        ids.push(...(bulk.insertedDocs ?? []).map((doc) => String(doc._id)));
+      const rows = await db
+        .insert(transactions)
+        .values(chunk.map(toRow))
+        .returning({ id: transactions.id });
+      inserted += rows.length;
+      ids.push(...rows.map((row) => row.id));
+    } catch {
+      for (const input of chunk) {
+        try {
+          const [row] = await db
+            .insert(transactions)
+            .values(toRow(input))
+            .returning({ id: transactions.id });
+          inserted += 1;
+          ids.push(row.id);
+        } catch {
+          // Validation/constraint failure on this row; the caller reports it.
+        }
       }
     }
   }
@@ -77,33 +203,41 @@ export async function createManyTransactions(
 /** Transactions the user created that can be removed by an import undo. */
 export async function findUserCreatedTransactionIds(
   ids: string[],
-  userId: Types.ObjectId
+  userId: string
 ): Promise<Array<{ id: string; spaceId: string }>> {
-  const docs = await TransactionModel.find({
-    _id: { $in: ids },
-    "createdBy.userId": userId,
-    source: { $ne: "dues" },
-  })
-    .select("_id spaceId")
-    .lean();
+  if (ids.length === 0) return [];
 
-  return docs.map((doc) => ({
-    id: String(doc._id),
-    spaceId: String(doc.spaceId),
-  }));
+  return db
+    .select({ id: transactions.id, spaceId: transactions.spaceId })
+    .from(transactions)
+    .where(
+      and(
+        inArray(transactions.id, ids),
+        eq(transactions.createdByUserId, userId),
+        ne(transactions.source, "dues")
+      )
+    );
 }
 
 /** Delete only transactions created by the user (undo path). */
 export async function deleteUserCreatedTransactions(
   ids: string[],
-  userId: Types.ObjectId
+  userId: string
 ): Promise<number> {
-  const result = await TransactionModel.deleteMany({
-    _id: { $in: ids },
-    "createdBy.userId": userId,
-    source: { $ne: "dues" },
-  });
-  return result.deletedCount ?? 0;
+  if (ids.length === 0) return 0;
+
+  const deleted = await db
+    .delete(transactions)
+    .where(
+      and(
+        inArray(transactions.id, ids),
+        eq(transactions.createdByUserId, userId),
+        ne(transactions.source, "dues")
+      )
+    )
+    .returning({ id: transactions.id });
+
+  return deleted.length;
 }
 
 /**
@@ -111,12 +245,12 @@ export async function deleteUserCreatedTransactions(
  * date range so a large space is not loaded wholesale.
  */
 export async function findTransactionsForDedupe(
-  spaceIds: Types.ObjectId[],
+  spaceIds: string[],
   from: Date,
   to: Date
 ): Promise<
   Array<{
-    spaceId: Types.ObjectId;
+    spaceId: string;
     type: string;
     amount: number;
     category: string;
@@ -126,17 +260,28 @@ export async function findTransactionsForDedupe(
 > {
   if (spaceIds.length === 0) return [];
 
-  return TransactionModel.find({
-    spaceId: { $in: spaceIds },
-    date: { $gte: from, $lte: to },
-  })
-    .select({ spaceId: 1, type: 1, amount: 1, category: 1, note: 1, date: 1 })
-    .lean();
+  return db
+    .select({
+      spaceId: transactions.spaceId,
+      type: transactions.type,
+      amount: transactions.amount,
+      category: transactions.category,
+      note: transactions.note,
+      date: transactions.date,
+    })
+    .from(transactions)
+    .where(
+      and(
+        inArray(transactions.spaceId, spaceIds),
+        gte(transactions.date, from),
+        lte(transactions.date, to)
+      )
+    );
 }
 
 export async function findTransactions(
   query: TransactionQuery
-): Promise<{ items: TransactionDoc[]; total: number }> {
+): Promise<{ items: TransactionRecord[]; total: number }> {
   const {
     spaceId,
     category,
@@ -148,118 +293,125 @@ export async function findTransactions(
     pageSize = 20,
   } = query;
 
-  const filter: Record<string, unknown> = { spaceId };
+  const filters: SQL[] = [eq(transactions.spaceId, spaceId)];
 
-  if (category) {
-    filter.category = category;
-  }
-
-  if (type) {
-    filter.type = type;
-  }
-
-  if (dateFrom || dateTo) {
-    const dateFilter: Record<string, Date> = {};
-    if (dateFrom) {
-      dateFilter.$gte = dateFrom;
-    }
-    if (dateTo) {
-      dateFilter.$lte = dateTo;
-    }
-    filter.date = dateFilter;
-  }
+  if (category) filters.push(eq(transactions.category, category));
+  if (type) filters.push(eq(transactions.type, type));
+  if (dateFrom) filters.push(gte(transactions.date, dateFrom));
+  if (dateTo) filters.push(lte(transactions.date, dateTo));
 
   if (keyword) {
-    const safe = escapeRegex(keyword);
-    filter.$or = [
-      { note: { $regex: safe, $options: "i" } },
-      { category: { $regex: safe, $options: "i" } },
-    ];
+    const pattern = `%${escapeLike(keyword)}%`;
+    const keywordFilter = or(
+      ilike(transactions.note, pattern),
+      ilike(transactions.category, pattern)
+    );
+    if (keywordFilter) filters.push(keywordFilter);
   }
 
-  const [total, items] = await Promise.all([
-    TransactionModel.countDocuments(filter),
-    TransactionModel.find(filter)
-      .sort({ date: -1 })
-      .skip((page - 1) * pageSize)
-      .limit(pageSize)
-      .lean(),
+  const where = and(...filters);
+
+  const [totalRow, rows] = await Promise.all([
+    db.select({ value: count() }).from(transactions).where(where),
+    db
+      .select()
+      .from(transactions)
+      .where(where)
+      .orderBy(desc(transactions.date))
+      .offset((page - 1) * pageSize)
+      .limit(pageSize),
   ]);
 
-  return { items: items.map(toTransactionDto), total };
+  return { items: rows.map(toRecord), total: totalRow[0]?.value ?? 0 };
 }
 
 export async function findTransactionById(
   id: string,
-  spaceId: Types.ObjectId
-): Promise<TransactionDoc | null> {
-  const doc = await TransactionModel.findOne({ _id: id, spaceId }).lean();
-  return doc ? toTransactionDto(doc) : null;
+  spaceId: string
+): Promise<TransactionRecord | null> {
+  const [row] = await db
+    .select()
+    .from(transactions)
+    .where(and(eq(transactions.id, id), eq(transactions.spaceId, spaceId)))
+    .limit(1);
+  return row ? toRecord(row) : null;
 }
 
 export async function findTransactionInSpaces(
   id: string,
-  spaceIds: Types.ObjectId[]
-): Promise<TransactionDoc | null> {
+  spaceIds: string[]
+): Promise<TransactionRecord | null> {
   if (spaceIds.length === 0) return null;
-  const doc = await TransactionModel.findOne({
-    _id: id,
-    spaceId: { $in: spaceIds },
-  }).lean();
-  return doc ? toTransactionDto(doc) : null;
+
+  const [row] = await db
+    .select()
+    .from(transactions)
+    .where(and(eq(transactions.id, id), inArray(transactions.spaceId, spaceIds)))
+    .limit(1);
+  return row ? toRecord(row) : null;
 }
 
 /**
  * Fetch a known set of transactions in one query. Callers that need a specific
  * order (e.g. the opening due entry before its settlements) reorder the result.
  */
-export async function findTransactionsByIds(
-  ids: Array<string | Types.ObjectId>
-): Promise<TransactionDoc[]> {
+export async function findTransactionsByIds(ids: string[]): Promise<TransactionRecord[]> {
   if (ids.length === 0) return [];
-  const docs = await TransactionModel.find({ _id: { $in: ids } }).lean();
-  return docs.map(toTransactionDto);
+
+  const rows = await db.select().from(transactions).where(inArray(transactions.id, ids));
+  return rows.map(toRecord);
 }
 
 export async function updateTransaction(
   id: string,
-  spaceId: Types.ObjectId,
-  data: Record<string, unknown>
-): Promise<TransactionDoc | null> {
-  const doc = await TransactionModel.findOneAndUpdate({ _id: id, spaceId }, data, {
-    returnDocument: "after",
-    runValidators: true,
-  }).lean();
-  return doc ? toTransactionDto(doc) : null;
+  spaceId: string,
+  data: TransactionUpdate
+): Promise<TransactionRecord | null> {
+  const [row] = await db
+    .update(transactions)
+    .set(toUpdateRow(data))
+    .where(and(eq(transactions.id, id), eq(transactions.spaceId, spaceId)))
+    .returning();
+  return row ? toRecord(row) : null;
 }
 
 export async function moveTransaction(
   id: string,
-  fromSpaceId: Types.ObjectId,
-  toSpaceId: Types.ObjectId,
-  data: Record<string, unknown>
-): Promise<TransactionDoc | null> {
-  const doc = await TransactionModel.findOneAndUpdate(
-    { _id: id, spaceId: fromSpaceId },
-    { ...data, spaceId: toSpaceId },
-    {
-      returnDocument: "after",
-      runValidators: true,
-    }
-  ).lean();
-  return doc ? toTransactionDto(doc) : null;
+  fromSpaceId: string,
+  toSpaceId: string,
+  data: TransactionUpdate
+): Promise<TransactionRecord | null> {
+  const [row] = await db
+    .update(transactions)
+    .set({ ...toUpdateRow(data), spaceId: toSpaceId })
+    .where(and(eq(transactions.id, id), eq(transactions.spaceId, fromSpaceId)))
+    .returning();
+  return row ? toRecord(row) : null;
 }
 
 export async function deleteTransaction(
   id: string,
-  spaceId: Types.ObjectId
+  spaceId: string,
+  executor: DatabaseExecutor = db
 ): Promise<boolean> {
-  const result = await TransactionModel.deleteOne({ _id: id, spaceId });
-  return result.deletedCount > 0;
+  const deleted = await executor
+    .delete(transactions)
+    .where(and(eq(transactions.id, id), eq(transactions.spaceId, spaceId)))
+    .returning({ id: transactions.id });
+  return deleted.length > 0;
 }
 
-function toTransactionDto(doc: Record<string, unknown>): TransactionDoc {
-  return { ...doc, id: String(doc._id) } as unknown as TransactionDoc;
+export async function deleteTransactionsByIds(
+  ids: string[],
+  executor: DatabaseExecutor = db
+): Promise<number> {
+  if (ids.length === 0) return 0;
+
+  const deleted = await executor
+    .delete(transactions)
+    .where(inArray(transactions.id, ids))
+    .returning({ id: transactions.id });
+  return deleted.length;
 }
 
 export interface AllTransactionsFilters {
@@ -268,35 +420,38 @@ export interface AllTransactionsFilters {
 }
 
 export async function findAllTransactionsByOwner(
-  ownerSpaceIds: Types.ObjectId[],
+  ownerSpaceIds: string[],
   page = 1,
   pageSize = 20,
   filters: AllTransactionsFilters = {}
-): Promise<{ items: TransactionDoc[]; total: number }> {
+): Promise<{ items: TransactionRecord[]; total: number }> {
   if (ownerSpaceIds.length === 0) return { items: [], total: 0 };
 
-  const filter: Record<string, unknown> = { spaceId: { $in: ownerSpaceIds } };
+  const conditions: SQL[] = [inArray(transactions.spaceId, ownerSpaceIds)];
 
-  if (filters.type) {
-    filter.type = filters.type;
-  }
+  if (filters.type) conditions.push(eq(transactions.type, filters.type));
 
   if (filters.keyword) {
-    const safe = escapeRegex(filters.keyword);
-    filter.$or = [
-      { note: { $regex: safe, $options: "i" } },
-      { category: { $regex: safe, $options: "i" } },
-    ];
+    const pattern = `%${escapeLike(filters.keyword)}%`;
+    const keywordFilter = or(
+      ilike(transactions.note, pattern),
+      ilike(transactions.category, pattern)
+    );
+    if (keywordFilter) conditions.push(keywordFilter);
   }
 
-  const [total, docs] = await Promise.all([
-    TransactionModel.countDocuments(filter),
-    TransactionModel.find(filter)
-      .sort({ date: -1, _id: 1 })
-      .skip((page - 1) * pageSize)
-      .limit(pageSize)
-      .lean(),
+  const where = and(...conditions);
+
+  const [totalRow, rows] = await Promise.all([
+    db.select({ value: count() }).from(transactions).where(where),
+    db
+      .select()
+      .from(transactions)
+      .where(where)
+      .orderBy(desc(transactions.date), transactions.id)
+      .offset((page - 1) * pageSize)
+      .limit(pageSize),
   ]);
 
-  return { items: docs.map(toTransactionDto), total };
+  return { items: rows.map(toRecord), total: totalRow[0]?.value ?? 0 };
 }

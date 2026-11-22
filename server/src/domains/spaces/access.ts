@@ -1,51 +1,33 @@
-import { Types } from "mongoose";
-
 import {
   ForbiddenError,
   NotFoundError,
   BadRequestError,
 } from "../../common/errors/index.js";
-import { SpaceModel, type SpaceDoc } from "./model.js";
-
-const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
+import { isUuid, type SpaceRole } from "../../shared/index.js";
+import * as spaceRepository from "./repository.js";
+import type { SpaceRecord } from "./repository.js";
 
 export interface SpaceAccess {
-  space: SpaceDoc;
-  role: "owner" | "member";
+  space: SpaceRecord;
+  role: SpaceRole;
 }
 
 export async function resolveSpaceAccess(
   spaceId: string,
-  userId: Types.ObjectId
+  userId: string
 ): Promise<SpaceAccess | null> {
-  if (!OBJECT_ID_RE.test(spaceId)) {
+  if (!isUuid(spaceId)) {
     return null;
   }
 
-  const space = await SpaceModel.findOne({
-    _id: spaceId,
-    status: { $ne: "deleting" },
-    $or: [{ ownerId: userId }, { "members.userId": userId }],
-  }).lean();
-
-  if (!space) {
-    return null;
-  }
-
-  const role: "owner" | "member" =
-    space.ownerId.toString() === userId.toString() ? "owner" : "member";
-
-  return {
-    space: { ...space, id: String(space._id) } as unknown as SpaceDoc,
-    role,
-  };
+  return spaceRepository.findSpaceForUser(spaceId, userId);
 }
 
 export async function assertSpaceAccess(
   spaceId: string,
-  userId: Types.ObjectId
+  userId: string
 ): Promise<SpaceAccess> {
-  if (!OBJECT_ID_RE.test(spaceId)) {
+  if (!isUuid(spaceId)) {
     throw new BadRequestError("Invalid space id");
   }
 
@@ -59,9 +41,9 @@ export async function assertSpaceAccess(
 
 export async function assertSpaceOwner(
   spaceId: string,
-  userId: Types.ObjectId
-): Promise<SpaceDoc> {
-  if (!OBJECT_ID_RE.test(spaceId)) {
+  userId: string
+): Promise<SpaceRecord> {
+  if (!isUuid(spaceId)) {
     throw new BadRequestError("Invalid space id");
   }
 

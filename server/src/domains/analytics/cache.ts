@@ -1,5 +1,3 @@
-import type { Types } from "mongoose";
-
 import { redis } from "../../config/redis.js";
 import { logger } from "../../config/logger.js";
 
@@ -86,11 +84,11 @@ export async function setCachedDashboard<T>(userId: string, data: T): Promise<vo
  * changes a total (transactions, dues, space membership).
  */
 export async function invalidateDashboardCache(
-  userIds: ReadonlyArray<string | Types.ObjectId>
+  userIds: ReadonlyArray<string>
 ): Promise<void> {
   if (!redis || circuitOpen() || userIds.length === 0) return;
 
-  const keys = [...new Set(userIds.map((id) => String(id)))].map(dashboardCacheKey);
+  const keys = [...new Set(userIds)].map(dashboardCacheKey);
 
   try {
     await redis.del(...keys);

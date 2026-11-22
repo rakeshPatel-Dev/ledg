@@ -171,14 +171,8 @@ export const transactions = pgTable(
       .where(sql`${t.dueId} is not null`),
     // Keyword search uses ILIKE '%term%' on note and category, which a btree
     // cannot serve. Trigram GIN indexes are created in 0003_indexes.sql.
-    index("transactions_note_trgm_idx").using(
-      "gin",
-      sql`${t.note} gin_trgm_ops`
-    ),
-    index("transactions_category_trgm_idx").using(
-      "gin",
-      sql`${t.category} gin_trgm_ops`
-    ),
+    index("transactions_note_trgm_idx").using("gin", sql`${t.note} gin_trgm_ops`),
+    index("transactions_category_trgm_idx").using("gin", sql`${t.category} gin_trgm_ops`),
     check("transactions_type_check", sql`${t.type} in (${inList(TRANSACTION_TYPES)})`),
     check("transactions_amount_check", sql`${t.amount} >= 0`),
     check(

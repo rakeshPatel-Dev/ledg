@@ -1,35 +1,78 @@
-import mongoose, { Types } from "mongoose";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { and, count, eq, type SQL } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 
 import { BadRequestError, NotFoundError } from "../../common/errors/index.js";
-import { DebtModel, DebtSettlementModel } from "../dues/model.js";
-import { SpaceInvitationModel } from "../invitations/model.js";
-import { NotificationModel } from "../notifications/model.js";
-import { TransactionModel } from "../transactions/model.js";
-import { UserModel } from "../users/model.js";
-import { SpaceModel, type SpaceMemberDoc } from "./model.js";
+import { closeDatabase, db } from "../../db/client.js";
+import {
+  debtSettlements,
+  debts,
+  notifications,
+  spaceInvitations,
+  spaceMembers,
+  spaces,
+  transactions,
+  users,
+} from "../../db/schema.js";
+import { resetDatabase } from "../../test/db.js";
+import * as notificationService from "../notifications/service.js";
 import { deleteUserSpace } from "./service.js";
 
-const TEST_URI = process.env.MONGODB_TEST_URI ?? "mongodb://localhost:27017/ledg_test";
-
 interface Fixture {
-  ownerId: Types.ObjectId;
-  memberId: Types.ObjectId;
-  spaceId: Types.ObjectId;
-  transactionId: Types.ObjectId;
-  debtId: Types.ObjectId;
-  settlementId: Types.ObjectId;
-  invitationId: Types.ObjectId;
-  oldNotificationId: Types.ObjectId;
+  ownerId: string;
+  memberId: string;
+  spaceId: string;
+  transactionId: string;
+  debtId: string;
+  settlementId: string;
+  invitationId: string;
+  oldNotificationId: string;
 }
 
-async function createUser(email: string, name: string) {
-  const user = await UserModel.create({ email, name, fullName: name });
-  return user._id as Types.ObjectId;
+async function createUser(email: string, name: string): Promise<string> {
+  const id = randomUUID();
+  await db.insert(users).values({ id, email, name });
+  return id;
 }
 
-async function createTransaction(spaceId: Types.ObjectId, userId: Types.ObjectId) {
-  return TransactionModel.create({
+async function seed(shared: boolean): Promise<Fixture> {
+  const ownerId = await createUser("owner@example.com", "Owner");
+  const memberId = await createUser("member@example.com", "Member");
+
+  const spaceId = randomUUID();
+  await db.insert(spaces).values({
+    id: spaceId,
+    ownerId,
+    name: "Household",
+    type: shared ? "family" : "personal",
+    isShared: shared,
+  });
+
+  await db.insert(spaceMembers).values([
+    {
+      spaceId,
+      userId: ownerId,
+      email: "owner@example.com",
+      name: "Owner",
+      role: "owner",
+    },
+    ...(shared
+      ? [
+          {
+            spaceId,
+            userId: memberId,
+            email: "member@example.com",
+            name: "Member",
+            role: "member" as const,
+          },
+        ]
+      : []),
+  ]);
+
+  const transactionId = randomUUID();
+  await db.insert(transactions).values({
+    id: transactionId,
     spaceId,
     category: "Food",
     type: "expense",
@@ -38,77 +81,44 @@ async function createTransaction(spaceId: Types.ObjectId, userId: Types.ObjectId
     date: new Date("2026-11-02T06:00:00.000Z"),
     paymentMethod: "cash",
     source: "manual",
-    createdBy: {
-      userId,
-      name: "Owner",
-      email: "owner@example.com",
-      username: null,
-    },
-  });
-}
-
-async function seed(shared: boolean): Promise<Fixture> {
-  const ownerId = await createUser("owner@example.com", "Owner");
-  const memberId = await createUser("member@example.com", "Member");
-
-  const members: SpaceMemberDoc[] = [
-    {
-      userId: ownerId,
-      email: "owner@example.com",
-      name: "Owner",
-      username: null,
-      role: "owner",
-      joinedAt: new Date(),
-    },
-  ];
-
-  if (shared) {
-    members.push({
-      userId: memberId,
-      email: "member@example.com",
-      name: "Member",
-      username: null,
-      role: "member",
-      joinedAt: new Date(),
-    });
-  }
-
-  const space = await SpaceModel.create({
-    ownerId,
-    name: "Household",
-    type: shared ? "family" : "personal",
-    isShared: shared,
-    members,
+    createdByUserId: ownerId,
+    createdByName: "Owner",
+    createdByEmail: "owner@example.com",
   });
 
-  const transaction = await createTransaction(space._id, ownerId);
-
-  const debt = await DebtModel.create({
+  const debtId = randomUUID();
+  await db.insert(debts).values({
+    id: debtId,
     userId: ownerId,
-    spaceId: space._id,
+    spaceId,
     direction: "lent",
-    counterparty: { name: "Sam", phone: "9800000000" },
+    counterpartyName: "Sam",
+    counterpartyPhone: "9800000000",
     principal: 500,
     date: new Date("2026-11-03T06:00:00.000Z"),
     note: "Dinner",
-    transactionId: transaction._id,
+    transactionId,
     status: "partially_settled",
     settledAmount: 200,
   });
 
-  const settlement = await DebtSettlementModel.create({
-    debtId: debt._id,
+  const settlementId = randomUUID();
+  await db.insert(debtSettlements).values({
+    id: settlementId,
+    debtId,
     userId: ownerId,
-    spaceId: space._id,
+    spaceId,
     amount: 200,
     date: new Date("2026-11-05T06:00:00.000Z"),
     paymentMethod: "cash",
     note: "",
   });
 
-  const invitation = await SpaceInvitationModel.create({
-    spaceId: space._id,
-    spaceName: space.name,
+  const invitationId = randomUUID();
+  await db.insert(spaceInvitations).values({
+    id: invitationId,
+    spaceId,
+    spaceName: "Household",
     inviterId: ownerId,
     inviterName: "Owner",
     inviterEmail: "owner@example.com",
@@ -119,161 +129,165 @@ async function seed(shared: boolean): Promise<Fixture> {
     expiresAt: new Date("2026-12-01T00:00:00.000Z"),
   });
 
-  const oldNotification = await NotificationModel.create({
+  const oldNotificationId = randomUUID();
+  await db.insert(notifications).values({
+    id: oldNotificationId,
     userId: memberId,
     type: "transaction_added",
     title: "Transaction Added",
     message: "A transaction was added to Household",
     read: false,
-    data: { spaceId: String(space._id), spaceName: space.name },
+    data: { spaceId, spaceName: "Household" },
   });
 
   return {
     ownerId,
     memberId,
-    spaceId: space._id,
-    transactionId: transaction._id,
-    debtId: debt._id,
-    settlementId: settlement._id,
-    invitationId: invitation._id,
-    oldNotificationId: oldNotification._id,
+    spaceId,
+    transactionId,
+    debtId,
+    settlementId,
+    invitationId,
+    oldNotificationId,
   };
+}
+
+async function countRows(table: PgTable, where?: SQL): Promise<number> {
+  const query = db.select({ value: count() }).from(table);
+  const [row] = where ? await query.where(where) : await query;
+  return row?.value ?? 0;
 }
 
 describe("deleteUserSpace", () => {
   beforeAll(async () => {
-    await mongoose.connect(TEST_URI);
-    await mongoose.connection.db?.dropDatabase();
+    await resetDatabase();
   });
 
   afterAll(async () => {
-    await mongoose.connection.db?.dropDatabase();
-    await mongoose.disconnect();
+    await resetDatabase();
+    await closeDatabase();
   });
 
   beforeEach(async () => {
     vi.restoreAllMocks();
-    await Promise.all([
-      UserModel.deleteMany({}),
-      SpaceModel.deleteMany({}),
-      TransactionModel.deleteMany({}),
-      DebtModel.deleteMany({}),
-      DebtSettlementModel.deleteMany({}),
-      SpaceInvitationModel.deleteMany({}),
-      NotificationModel.deleteMany({}),
-    ]);
+    await resetDatabase();
   });
 
   it("rejects a mismatched confirm name and deletes nothing", async () => {
     const fixture = await seed(true);
 
     await expect(
-      deleteUserSpace(fixture.ownerId, String(fixture.spaceId), "Wrong name")
+      deleteUserSpace(fixture.ownerId, fixture.spaceId, "Wrong name")
     ).rejects.toBeInstanceOf(BadRequestError);
 
-    const space = await SpaceModel.findById(fixture.spaceId).lean();
-    expect(space).not.toBeNull();
-    expect(space?.status).toBe("active");
-    expect(await TransactionModel.countDocuments({ spaceId: fixture.spaceId })).toBe(1);
-    expect(await DebtModel.countDocuments({ spaceId: fixture.spaceId })).toBe(1);
-    expect(await DebtSettlementModel.countDocuments({ spaceId: fixture.spaceId })).toBe(
+    const [space] = await db
+      .select()
+      .from(spaces)
+      .where(eq(spaces.id, fixture.spaceId))
+      .limit(1);
+    expect(space).toBeDefined();
+    expect(space.status).toBe("active");
+    expect(await countRows(transactions, eq(transactions.spaceId, fixture.spaceId))).toBe(
       1
     );
+    expect(await countRows(debts, eq(debts.spaceId, fixture.spaceId))).toBe(1);
+    expect(
+      await countRows(debtSettlements, eq(debtSettlements.spaceId, fixture.spaceId))
+    ).toBe(1);
   });
 
   it("cascades transactions, dues, settlements and invitations for a shared space", async () => {
     const fixture = await seed(true);
 
-    const result = await deleteUserSpace(
-      fixture.ownerId,
-      String(fixture.spaceId),
-      " household "
-    );
+    const result = await deleteUserSpace(fixture.ownerId, fixture.spaceId, " household ");
 
     expect(result).toMatchObject({
-      id: String(fixture.spaceId),
+      id: fixture.spaceId,
       deletedTransactions: 1,
       deletedDebts: 1,
       deletedSettlements: 1,
       notifiedMembers: 1,
     });
 
-    expect(await SpaceModel.findById(fixture.spaceId).lean()).toBeNull();
-    expect(await TransactionModel.countDocuments({ spaceId: fixture.spaceId })).toBe(0);
-    expect(await DebtModel.countDocuments({ spaceId: fixture.spaceId })).toBe(0);
-    expect(await DebtSettlementModel.countDocuments({ spaceId: fixture.spaceId })).toBe(
+    expect(await countRows(spaces, eq(spaces.id, fixture.spaceId))).toBe(0);
+    expect(await countRows(transactions, eq(transactions.spaceId, fixture.spaceId))).toBe(
       0
     );
+    expect(await countRows(debts, eq(debts.spaceId, fixture.spaceId))).toBe(0);
+    expect(
+      await countRows(debtSettlements, eq(debtSettlements.spaceId, fixture.spaceId))
+    ).toBe(0);
 
-    const invitation = await SpaceInvitationModel.findById(fixture.invitationId).lean();
-    expect(invitation?.status).toBe("canceled");
-    expect(invitation?.tokenHash ?? null).toBeNull();
+    // Invitations are owned by the space and are removed with it.
+    expect(
+      await countRows(spaceInvitations, eq(spaceInvitations.id, fixture.invitationId))
+    ).toBe(0);
 
     // The old space notification is removed, not left pointing at a dead space.
     expect(
-      await NotificationModel.countDocuments({ _id: fixture.oldNotificationId })
+      await countRows(notifications, eq(notifications.id, fixture.oldNotificationId))
     ).toBe(0);
 
-    const memberNotifications = await NotificationModel.find({
-      userId: fixture.memberId,
-    }).lean();
+    const memberNotifications = await db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, fixture.memberId));
     expect(memberNotifications).toHaveLength(1);
     expect(memberNotifications[0].type).toBe("space_deleted");
-    expect(memberNotifications[0].data.spaceId).toBe(String(fixture.spaceId));
+    expect(memberNotifications[0].data.spaceId).toBe(fixture.spaceId);
 
     // The owner deleted the space; they do not need a "space deleted" message.
     expect(
-      await NotificationModel.countDocuments({
-        userId: fixture.ownerId,
-        type: "space_deleted",
-      })
+      await countRows(
+        notifications,
+        and(
+          eq(notifications.userId, fixture.ownerId),
+          eq(notifications.type, "space_deleted")
+        )
+      )
     ).toBe(0);
   });
 
   it("returns 404 on a second delete", async () => {
     const fixture = await seed(true);
 
-    await deleteUserSpace(fixture.ownerId, String(fixture.spaceId), "Household");
+    await deleteUserSpace(fixture.ownerId, fixture.spaceId, "Household");
 
     await expect(
-      deleteUserSpace(fixture.ownerId, String(fixture.spaceId), "Household")
+      deleteUserSpace(fixture.ownerId, fixture.spaceId, "Household")
     ).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("cascades a personal space without notifying anyone", async () => {
     const fixture = await seed(false);
 
-    const result = await deleteUserSpace(
-      fixture.ownerId,
-      String(fixture.spaceId),
-      "Household"
-    );
+    const result = await deleteUserSpace(fixture.ownerId, fixture.spaceId, "Household");
 
     expect(result.notifiedMembers).toBe(0);
-    expect(await SpaceModel.findById(fixture.spaceId).lean()).toBeNull();
-    expect(await TransactionModel.countDocuments({ spaceId: fixture.spaceId })).toBe(0);
-    expect(await DebtModel.countDocuments({ spaceId: fixture.spaceId })).toBe(0);
-    expect(await DebtSettlementModel.countDocuments({ spaceId: fixture.spaceId })).toBe(
+    expect(await countRows(spaces, eq(spaces.id, fixture.spaceId))).toBe(0);
+    expect(await countRows(transactions, eq(transactions.spaceId, fixture.spaceId))).toBe(
       0
     );
-    expect(await NotificationModel.countDocuments({})).toBe(0);
+    expect(await countRows(debts, eq(debts.spaceId, fixture.spaceId))).toBe(0);
+    expect(
+      await countRows(debtSettlements, eq(debtSettlements.spaceId, fixture.spaceId))
+    ).toBe(0);
+    expect(await countRows(notifications)).toBe(0);
   });
 
   it("still deletes the space when the notification write fails", async () => {
     const fixture = await seed(true);
 
-    vi.spyOn(NotificationModel, "create").mockImplementationOnce(() => {
-      throw new Error("notification write failed");
-    });
-
-    const result = await deleteUserSpace(
-      fixture.ownerId,
-      String(fixture.spaceId),
-      "Household"
+    vi.spyOn(notificationService, "notifyMembers").mockRejectedValueOnce(
+      new Error("notification write failed")
     );
 
+    const result = await deleteUserSpace(fixture.ownerId, fixture.spaceId, "Household");
+
     expect(result.notifiedMembers).toBe(1);
-    expect(await SpaceModel.findById(fixture.spaceId).lean()).toBeNull();
-    expect(await TransactionModel.countDocuments({ spaceId: fixture.spaceId })).toBe(0);
+    expect(await countRows(spaces, eq(spaces.id, fixture.spaceId))).toBe(0);
+    expect(await countRows(transactions, eq(transactions.spaceId, fixture.spaceId))).toBe(
+      0
+    );
   });
 });

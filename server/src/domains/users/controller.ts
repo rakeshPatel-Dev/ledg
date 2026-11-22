@@ -3,6 +3,7 @@ import type { Response } from "express";
 import { asyncHandler } from "../../common/utils/async-handler.js";
 import type { AuthRequest } from "../../common/middlewares/authenticate.js";
 import * as userService from "./service.js";
+import { usernameExists } from "./repository.js";
 import { USERNAME_REGEX, RESERVED_USERNAMES } from "../../shared/index.js";
 import {
   validateEmailUpdate,
@@ -63,21 +64,15 @@ export const checkUsernameAvailable = asyncHandler(
       return;
     }
 
-    // Single index hit — countDocuments on the sparse unique `username` field
-    // Uses the index only, never fetches a full document
-    const { UserModel } = await import("./model.js");
-    const filter: Record<string, unknown> = { username: raw };
-    if (req.user?.id) {
-      filter.betterAuthId = { $ne: req.user.id };
-    }
-    const count = await UserModel.countDocuments(filter);
+    // Single index hit on the unique username column.
+    const taken = await usernameExists(raw, req.userId);
 
     res.setHeader("Cache-Control", "no-store");
     res.json({
       success: true,
       data: {
-        available: count === 0,
-        reason: count > 0 ? "Username is already taken" : undefined,
+        available: !taken,
+        reason: taken ? "Username is already taken" : undefined,
       },
     });
   }

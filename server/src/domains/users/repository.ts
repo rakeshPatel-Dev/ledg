@@ -1,14 +1,16 @@
-import { Types } from "mongoose";
+import { and, eq, ne, sql } from "drizzle-orm";
 
-import { RESERVED_USERNAMES } from "../../shared/index.js";
-import { UserModel } from "./model.js";
-import { SpaceModel } from "../spaces/model.js";
-import { TransactionModel } from "../transactions/model.js";
-import * as duesRepository from "../dues/repository.js";
+import { db } from "../../db/client.js";
 import {
-  NotificationModel,
-  NotificationPreferenceModel,
-} from "../notifications/model.js";
+  notifications,
+  notificationPreferences,
+  spaceInvitations,
+  spaceMembers,
+  spaces,
+  transactions,
+  users,
+} from "../../db/schema.js";
+import { RESERVED_USERNAMES, isUuid } from "../../shared/index.js";
 
 export interface AuthUser {
   id: string;
@@ -19,18 +21,43 @@ export interface AuthUser {
   emailVerified?: boolean;
 }
 
-/**
- * Builds an `_id` filter for the Better Auth `user` collection, which may
- * store ids as ObjectId or as plain strings depending on how the account
- * was created.
- */
-export function authUserFilter(betterAuthId: string): Record<string, unknown> {
-  return /^[0-9a-fA-F]{24}$/.test(betterAuthId)
-    ? { _id: new Types.ObjectId(betterAuthId) }
-    : { _id: betterAuthId };
+export interface UserRecord {
+  id: string;
+  email: string;
+  name: string;
+  fullName: string | null;
+  username: string | null;
+  image: string | null;
+  emailVerified: boolean;
+  provider: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
-/** Derives a safe base username from an email prefix or name */
+export interface UpdateUserProfileInput {
+  name?: string;
+  fullName?: string;
+  username?: string;
+}
+
+const USERNAME_ALLOC_ATTEMPTS = 5;
+
+function toRecord(row: typeof users.$inferSelect): UserRecord {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    fullName: row.fullName,
+    username: row.username,
+    image: row.image,
+    emailVerified: row.emailVerified,
+    provider: row.provider,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+/** Derives a safe base username from an email prefix or name. */
 function deriveBase(raw: string): string {
   return raw
     .toLowerCase()
@@ -39,23 +66,60 @@ function deriveBase(raw: string): string {
     .padEnd(3, "0");
 }
 
-/** Generates a unique username, appending digits on collision */
+export async function findUserById(id: string): Promise<UserRecord | null> {
+  const [row] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+  return row ? toRecord(row) : null;
+}
+
+export async function findUserByEmail(email: string): Promise<UserRecord | null> {
+  const [row] = await db
+    .select()
+    .from(users)
+    .where(eq(users.email, email.trim().toLowerCase()))
+    .limit(1);
+  return row ? toRecord(row) : null;
+}
+
+export async function findUserByUsername(username: string): Promise<UserRecord | null> {
+  const [row] = await db
+    .select()
+    .from(users)
+    .where(eq(users.username, username.trim().toLowerCase()))
+    .limit(1);
+  return row ? toRecord(row) : null;
+}
+
+export async function usernameExists(
+  username: string,
+  excludeUserId?: string
+): Promise<boolean> {
+  const normalized = username.trim().toLowerCase();
+  const filters = [eq(users.username, normalized)];
+  if (excludeUserId) filters.push(ne(users.id, excludeUserId));
+
+  const [row] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(...filters))
+    .limit(1);
+  return Boolean(row);
+}
+
+/** Generates a unique username, appending digits on collision. */
 export async function generateUsername(emailOrName: string): Promise<string> {
   const base = deriveBase(emailOrName);
   const safe = RESERVED_USERNAMES.has(base) ? `${base}_user` : base;
 
-  if (!(await UserModel.exists({ username: safe }))) return safe;
+  if (!(await usernameExists(safe))) return safe;
 
   for (let i = 0; i < 10; i++) {
     const suffix = Math.floor(100 + Math.random() * 900);
     const candidate = `${safe.slice(0, 24)}_${suffix}`;
-    if (!(await UserModel.exists({ username: candidate }))) return candidate;
+    if (!(await usernameExists(candidate))) return candidate;
   }
 
   return `${safe.slice(0, 18)}_${Date.now().toString().slice(-6)}`;
 }
-
-const USERNAME_ALLOC_ATTEMPTS = 5;
 
 /**
  * Duplicate-key errors from the unique username index. Existence checks in
@@ -65,15 +129,14 @@ const USERNAME_ALLOC_ATTEMPTS = 5;
 export function isUsernameDuplicateKeyError(err: unknown): boolean {
   if (typeof err !== "object" || err === null) return false;
   const e = err as {
-    code?: number;
-    keyPattern?: Record<string, unknown>;
+    code?: string;
+    constraint_name?: string;
+    constraint?: string;
     message?: string;
   };
-  if (e.code !== 11000) return false;
-  if (e.keyPattern && typeof e.keyPattern === "object") {
-    return "username" in e.keyPattern;
-  }
-  return (e.message ?? "").includes("username");
+  if (e.code !== "23505") return false;
+  const constraint = e.constraint_name ?? e.constraint ?? "";
+  return constraint.includes("username") || (e.message ?? "").includes("username");
 }
 
 /**
@@ -81,14 +144,17 @@ export function isUsernameDuplicateKeyError(err: unknown): boolean {
  * races until one is reserved by the write itself.
  */
 export async function writeUniqueUsername(
-  userId: Types.ObjectId,
+  userId: string,
   source: string
 ): Promise<string> {
   let lastError: unknown;
   for (let attempt = 0; attempt < USERNAME_ALLOC_ATTEMPTS; attempt++) {
     const candidate = await generateUsername(source);
     try {
-      await UserModel.updateOne({ _id: userId }, { $set: { username: candidate } });
+      await db
+        .update(users)
+        .set({ username: candidate, updatedAt: new Date() })
+        .where(eq(users.id, userId));
       return candidate;
     } catch (err) {
       lastError = err;
@@ -98,52 +164,60 @@ export async function writeUniqueUsername(
   throw lastError ?? new Error("Failed to allocate a unique username");
 }
 
-export async function upsertUserFromAuth(authUser: AuthUser): Promise<Types.ObjectId> {
-  const update: Record<string, unknown> = {
-    email: authUser.email ?? "",
-    name: authUser.name ?? "",
-    fullName: authUser.name ?? "",
-    emailVerified: authUser.emailVerified ?? false,
-  };
-
-  if (authUser.image) {
-    update.image = authUser.image;
+/**
+ * Creates or refreshes the profile for an authenticated user. On Supabase the
+ * `handle_new_user` trigger already inserts the row, so this is normally an
+ * update. `authUser.id` must be the Supabase `auth.users.id` (a UUID).
+ */
+export async function upsertUserFromAuth(authUser: AuthUser): Promise<string> {
+  if (!isUuid(authUser.id)) {
+    throw new Error(
+      "Auth user id is not a UUID. Complete the Supabase Auth cutover before using Postgres profiles."
+    );
   }
 
-  const emailPrefix = (authUser.email ?? "").split("@")[0] || authUser.name || "user";
+  const email = (authUser.email ?? "").trim().toLowerCase();
+  const name = authUser.name ?? "";
+  const emailPrefix = email.split("@")[0] || name || "user";
 
-  // The username is reserved by the upsert write itself; a duplicate-key
-  // error means another concurrent allocation won the race, so regenerate
-  // and retry with a fresh candidate.
+  const existing = await findUserById(authUser.id);
+
+  if (existing) {
+    const updates: Partial<typeof users.$inferInsert> = {
+      email,
+      name,
+      fullName: name,
+      emailVerified: authUser.emailVerified ?? false,
+      updatedAt: new Date(),
+    };
+    if (authUser.image) updates.image = authUser.image;
+
+    await db.update(users).set(updates).where(eq(users.id, authUser.id));
+
+    if (!existing.username) {
+      await writeUniqueUsername(authUser.id, authUser.username ?? emailPrefix);
+    }
+    return authUser.id;
+  }
+
   let lastError: unknown;
   for (let attempt = 0; attempt < USERNAME_ALLOC_ATTEMPTS; attempt++) {
-    const setOnInsert: Record<string, unknown> = {
-      betterAuthId: authUser.id,
-    };
-
-    if (authUser.username) {
-      setOnInsert.username = authUser.username;
-    } else {
-      setOnInsert.username = await generateUsername(emailPrefix);
-    }
+    const username = authUser.username ?? (await generateUsername(emailPrefix));
 
     try {
-      const user = await UserModel.findOneAndUpdate(
-        { betterAuthId: authUser.id },
-        {
-          $set: update,
-          $setOnInsert: setOnInsert,
-        },
-        { upsert: true, returnDocument: "after" }
-      )
-        .select("_id")
-        .lean();
-
-      if (!user) {
-        throw new Error("Failed to find or create user");
-      }
-
-      return user._id;
+      await db
+        .insert(users)
+        .values({
+          id: authUser.id,
+          email,
+          name,
+          fullName: name,
+          username,
+          image: authUser.image ?? null,
+          emailVerified: authUser.emailVerified ?? false,
+        })
+        .onConflictDoNothing({ target: users.id });
+      return authUser.id;
     } catch (err) {
       lastError = err;
       if (!authUser.username && isUsernameDuplicateKeyError(err)) continue;
@@ -154,88 +228,171 @@ export async function upsertUserFromAuth(authUser: AuthUser): Promise<Types.Obje
   throw lastError ?? new Error("Failed to find or create user");
 }
 
-export async function resolveUserIdFromAuth(authUser: AuthUser): Promise<Types.ObjectId> {
-  const existing = (await UserModel.findOne({
-    betterAuthId: authUser.id,
-  })
-    .select("_id username email name")
-    .lean()) as {
-    _id: Types.ObjectId;
-    username?: string;
-    email?: string;
-    name?: string;
-  } | null;
-
-  if (existing) {
-    if (!existing.username) {
-      const emailPrefix =
-        (authUser.email ?? existing.email ?? "").split("@")[0] ||
-        authUser.name ||
-        existing.name ||
-        "user";
-      await writeUniqueUsername(existing._id, emailPrefix);
+export async function resolveUserIdFromAuth(authUser: AuthUser): Promise<string> {
+  if (isUuid(authUser.id)) {
+    const existing = await findUserById(authUser.id);
+    if (existing) {
+      if (!existing.username) {
+        const emailPrefix =
+          (authUser.email ?? existing.email).split("@")[0] ||
+          authUser.name ||
+          existing.name ||
+          "user";
+        await writeUniqueUsername(existing.id, emailPrefix);
+      }
+      return existing.id;
     }
-    return existing._id;
+    return upsertUserFromAuth(authUser);
   }
 
-  return upsertUserFromAuth(authUser);
-}
-
-export async function updateUserEmail(
-  betterAuthId: string,
-  email: string
-): Promise<void> {
-  await UserModel.updateOne({ betterAuthId }, { $set: { email, emailVerified: false } });
-}
-
-export async function deleteUserWithData(betterAuthId: string): Promise<void> {
-  const user = await UserModel.findOne({ betterAuthId }).lean();
-  if (!user) return;
-
-  // Check if user owns any shared space with other members
-  const ownedSharedSpaces = await SpaceModel.find({
-    ownerId: user._id,
-    isShared: true,
-  }).lean();
-
-  if (ownedSharedSpaces.length > 0) {
-    throw new Error(
-      "Cannot delete account while you own shared spaces with other members. Please transfer ownership or delete those spaces first."
-    );
+  // Transitional bridge for the old better-auth session ids: map by email so
+  // local development can run the Postgres repositories before Phase 5.
+  if (authUser.email) {
+    const byEmail = await findUserByEmail(authUser.email);
+    if (byEmail) return byEmail.id;
   }
 
-  // If user is a member of other shared spaces, remove them and notify owners
-  const memberSpaces = await SpaceModel.find({
-    ownerId: { $ne: user._id },
-    "members.userId": user._id,
+  throw new Error(
+    "Auth user id is not a UUID. Complete the Supabase Auth cutover before using Postgres profiles."
+  );
+}
+
+/**
+ * Updates the profile row and fans the new identity out to the denormalized
+ * snapshots (space members, invitations, transaction creators) in one
+ * transaction.
+ */
+export async function updateUserProfile(
+  id: string,
+  data: UpdateUserProfileInput
+): Promise<UserRecord | null> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(users)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(users.id, id))
+      .returning();
+
+    if (!row) return null;
+
+    if (data.name !== undefined || data.username !== undefined) {
+      const memberSet: Record<string, string> = {};
+      if (data.name !== undefined) memberSet.name = data.name;
+      if (data.username !== undefined) memberSet.username = data.username;
+
+      await tx.update(spaceMembers).set(memberSet).where(eq(spaceMembers.userId, id));
+
+      const inviterSet: Record<string, string> = {};
+      if (data.name !== undefined) inviterSet.inviterName = data.name;
+      if (data.username !== undefined) inviterSet.inviterUsername = data.username;
+
+      await tx
+        .update(spaceInvitations)
+        .set(inviterSet)
+        .where(
+          and(eq(spaceInvitations.inviterId, id), eq(spaceInvitations.status, "pending"))
+        );
+
+      if (data.username !== undefined) {
+        await tx
+          .update(spaceInvitations)
+          .set({ inviteeUsername: data.username })
+          .where(
+            and(
+              eq(spaceInvitations.inviteeId, id),
+              eq(spaceInvitations.status, "pending")
+            )
+          );
+      }
+
+      const transactionSet: Record<string, string> = {};
+      if (data.name !== undefined) transactionSet.createdByName = data.name;
+      if (data.username !== undefined) {
+        transactionSet.createdByUsername = data.username;
+      }
+
+      await tx
+        .update(transactions)
+        .set(transactionSet)
+        .where(eq(transactions.createdByUserId, id));
+    }
+
+    return toRecord(row);
   });
+}
 
-  for (const space of memberSpaces) {
-    const updatedMembers = space.members.filter(
-      (m: { userId: { toString: () => string } }) =>
-        m.userId.toString() !== user._id.toString()
-    );
-    const isShared = updatedMembers.some((m: { role: string }) => m.role === "member");
-    await SpaceModel.updateOne(
-      { _id: space._id },
-      { $set: { members: updatedMembers, isShared } }
-    );
-  }
+export async function updateUserEmail(id: string, email: string): Promise<void> {
+  await db
+    .update(users)
+    .set({
+      email: email.trim().toLowerCase(),
+      emailVerified: false,
+      updatedAt: new Date(),
+    })
+    .where(eq(users.id, id));
+}
 
-  // Delete owned spaces & their transactions
-  const spaceIds = await SpaceModel.find({ ownerId: user._id }).select("_id").lean();
-  const ids = spaceIds.map((space) => space._id);
+/**
+ * Deletes a user and their owned data. Shared spaces owned by the user must be
+ * transferred or deleted first, otherwise deleting the owner would cascade
+ * into other members' data. Memberships in other people's spaces are removed
+ * and the space's `is_shared` flag is recomputed.
+ */
+export async function deleteUserWithData(id: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const ownedShared = await tx
+      .select({ id: spaces.id })
+      .from(spaces)
+      .where(and(eq(spaces.ownerId, id), eq(spaces.isShared, true)))
+      .limit(1);
 
-  if (ids.length > 0) {
-    await TransactionModel.deleteMany({ spaceId: { $in: ids } });
-    await duesRepository.deleteDuesBySpaceIds(ids);
-    await SpaceModel.deleteMany({ _id: { $in: ids } });
-  }
+    if (ownedShared.length > 0) {
+      throw new Error(
+        "Cannot delete account while you own shared spaces with other members. Please transfer ownership or delete those spaces first."
+      );
+    }
 
-  // Cleanup notifications & preferences
+    const memberSpaces = await tx
+      .select({ spaceId: spaceMembers.spaceId })
+      .from(spaceMembers)
+      .where(eq(spaceMembers.userId, id));
 
-  await NotificationModel.deleteMany({ userId: user._id }).catch(() => null);
-  await NotificationPreferenceModel.deleteMany({ userId: user._id }).catch(() => null);
+    const otherSpaces = await tx
+      .select({ id: spaces.id })
+      .from(spaces)
+      .where(ne(spaces.ownerId, id));
 
-  await UserModel.deleteOne({ _id: user._id });
+    const otherSpaceIds = new Set(otherSpaces.map((space) => space.id));
+    const affectedSpaceIds = [
+      ...new Set(
+        memberSpaces
+          .map((member) => member.spaceId)
+          .filter((spaceId) => otherSpaceIds.has(spaceId))
+      ),
+    ];
+
+    await tx.delete(spaceMembers).where(eq(spaceMembers.userId, id));
+
+    for (const spaceId of affectedSpaceIds) {
+      await tx
+        .update(spaces)
+        .set({
+          isShared: sql`exists (
+            select 1 from ${spaceMembers}
+            where ${spaceMembers.spaceId} = ${spaceId}
+              and ${spaceMembers.role} = 'member'
+          )`,
+          updatedAt: new Date(),
+        })
+        .where(eq(spaces.id, spaceId));
+    }
+
+    // Deleting the user cascades owned spaces, debts, settlements, and
+    // invitations. Notifications and preferences are explicit for clarity.
+    await tx.delete(notifications).where(eq(notifications.userId, id));
+    await tx
+      .delete(notificationPreferences)
+      .where(eq(notificationPreferences.userId, id));
+    await tx.delete(users).where(eq(users.id, id));
+  });
 }

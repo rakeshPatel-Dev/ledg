@@ -1,19 +1,39 @@
-import { Types } from "mongoose";
+import { and, count, desc, eq } from "drizzle-orm";
 
+import { db } from "../../db/client.js";
+import { notificationPreferences, notifications } from "../../db/schema.js";
 import {
-  NotificationModel,
-  NotificationPreferenceModel,
-  type NotificationDoc,
-  type NotificationDataDoc,
-  type NotificationPreferenceDoc,
-} from "./model.js";
-import { renderNotification, TRANSACTION_ACTIVITY_MODES } from "../../shared/index.js";
-import type { NotificationType, TransactionActivityMode } from "../../shared/index.js";
+  renderNotification,
+  TRANSACTION_ACTIVITY_MODES,
+  type NotificationData,
+  type NotificationType,
+  type TransactionActivityMode,
+} from "../../shared/index.js";
 import { NotFoundError, BadRequestError } from "../../common/errors/index.js";
+import { isUuid } from "../../shared/index.js";
 import { redis } from "../../config/redis.js";
 import { logger } from "../../config/logger.js";
 
-const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
+export interface NotificationRecord {
+  id: string;
+  userId: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  read: boolean;
+  data: NotificationData;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface NotificationPreferenceRecord {
+  userId: string;
+  transactionActivity: TransactionActivityMode;
+  inviteEvents: boolean;
+  memberChanges: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
 // ─── Transaction spam suppression ──────────────────────────────────────────
 // Threshold: max `SPAM_THRESHOLD` notifications per 60s per actor/space pair.
@@ -107,67 +127,80 @@ function pruneSpamWindow(now: number = Date.now()): void {
   }
 }
 
+function toPreferenceRecord(
+  row: typeof notificationPreferences.$inferSelect
+): NotificationPreferenceRecord {
+  return {
+    userId: row.userId,
+    transactionActivity: row.transactionActivity as TransactionActivityMode,
+    inviteEvents: row.inviteEvents,
+    memberChanges: row.memberChanges,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
 export async function getPreferences(
-  userId: Types.ObjectId
-): Promise<NotificationPreferenceDoc> {
-  const prefs = await NotificationPreferenceModel.findOneAndUpdate(
-    { userId },
-    {
-      $setOnInsert: {
-        userId,
-        transactionActivity: "realtime",
-        inviteEvents: true,
-        memberChanges: true,
-      },
-    },
-    { returnDocument: "after", upsert: true, runValidators: true }
-  ).lean();
+  userId: string
+): Promise<NotificationPreferenceRecord> {
+  await db
+    .insert(notificationPreferences)
+    .values({ userId })
+    .onConflictDoNothing({ target: notificationPreferences.userId });
+
+  const [row] = await db
+    .select()
+    .from(notificationPreferences)
+    .where(eq(notificationPreferences.userId, userId))
+    .limit(1);
+
+  if (!row) {
+    throw new Error("Failed to load notification preferences");
+  }
 
   // `daily_digest` was removed from TRANSACTION_ACTIVITY_MODES. Rows written
   // before that removal are treated as "off" — the old mode never delivered
   // anything, so "off" matches the behaviour users actually experienced. Heal
   // the row so the next write is valid again.
-  const activity = prefs!.transactionActivity as string;
+  const activity = row.transactionActivity as string;
   if (!(TRANSACTION_ACTIVITY_MODES as readonly string[]).includes(activity)) {
-    prefs!.transactionActivity = "off";
-    await NotificationPreferenceModel.updateOne(
-      { _id: prefs!._id },
-      { $set: { transactionActivity: "off" } }
-    ).catch((error: unknown) => {
-      logger.warn({ err: error }, "Failed to heal legacy notification preference");
-    });
+    await db
+      .update(notificationPreferences)
+      .set({ transactionActivity: "off", updatedAt: new Date() })
+      .where(eq(notificationPreferences.userId, userId))
+      .catch((error: unknown) => {
+        logger.warn({ err: error }, "Failed to heal legacy notification preference");
+      });
+    return toPreferenceRecord({ ...row, transactionActivity: "off" });
   }
 
-  return {
-    ...prefs!,
-    id: String(prefs!._id),
-  } as unknown as NotificationPreferenceDoc;
+  return toPreferenceRecord(row);
 }
 
 export async function updatePreferences(
-  userId: Types.ObjectId,
+  userId: string,
   updates: {
     transactionActivity?: TransactionActivityMode;
     inviteEvents?: boolean;
     memberChanges?: boolean;
   }
-): Promise<NotificationPreferenceDoc> {
-  const prefs = await NotificationPreferenceModel.findOneAndUpdate(
-    { userId },
-    { $set: updates },
-    { returnDocument: "after", upsert: true, runValidators: true }
-  ).lean();
+): Promise<NotificationPreferenceRecord> {
+  const [row] = await db
+    .insert(notificationPreferences)
+    .values({ userId, ...updates })
+    .onConflictDoUpdate({
+      target: notificationPreferences.userId,
+      set: { ...updates, updatedAt: new Date() },
+    })
+    .returning();
 
-  return {
-    ...prefs,
-    id: String(prefs!._id),
-  } as unknown as NotificationPreferenceDoc;
+  return toPreferenceRecord(row);
 }
 
 export interface NotifyParams {
-  userId: Types.ObjectId;
+  userId: string;
   type: NotificationType;
-  data?: NotificationDataDoc;
+  data?: NotificationData;
   /** Which copy variant to use for multi-message types (e.g. ownership_transferred). */
   variant?: string;
   /** Optional manual overrides that win over the shared template. */
@@ -182,7 +215,7 @@ export async function notify({
   variant,
   title,
   message,
-}: NotifyParams): Promise<NotificationDoc | null> {
+}: NotifyParams): Promise<NotificationRecord | null> {
   const template = renderNotification(type, data as Record<string, unknown>, variant);
   // Check recipient preferences
   const prefs = await getPreferences(userId);
@@ -225,16 +258,19 @@ export async function notify({
   // direct-action, irreversible event and members must always learn their
   // space is gone. This is documented in the prefs UI.
 
-  const notification = await NotificationModel.create({
-    userId,
-    type,
-    title: title ?? template.title,
-    message: message ?? template.message,
-    read: false,
-    data,
-  });
+  const [row] = await db
+    .insert(notifications)
+    .values({
+      userId,
+      type,
+      title: title ?? template.title,
+      message: message ?? template.message,
+      read: false,
+      data,
+    })
+    .returning();
 
-  return toNotificationDto(notification.toObject());
+  return toNotificationRecord(row);
 }
 
 export async function notifyMembers({
@@ -245,10 +281,10 @@ export async function notifyMembers({
   title,
   message,
 }: {
-  recipientIds: Types.ObjectId[];
+  recipientIds: string[];
   type: NotificationType;
   variant?: string;
-  data?: NotificationDataDoc;
+  data?: NotificationData;
   title?: string;
   message?: string;
 }): Promise<void> {
@@ -266,23 +302,49 @@ export async function notifyMembers({
   );
 }
 
-export async function listNotifications(userId: Types.ObjectId, page = 1, pageSize = 20) {
-  const skip = (page - 1) * pageSize;
+function toNotificationRecord(
+  row: typeof notifications.$inferSelect
+): NotificationRecord {
+  return {
+    id: row.id,
+    userId: row.userId,
+    type: row.type as NotificationType,
+    title: row.title,
+    message: row.message,
+    read: row.read,
+    data: row.data,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
 
-  const [items, total, unreadCount] = await Promise.all([
-    NotificationModel.find({ userId })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(pageSize)
-      .lean(),
-    NotificationModel.countDocuments({ userId }),
-    NotificationModel.countDocuments({ userId, read: false }),
+export async function listNotifications(userId: string, page = 1, pageSize = 20) {
+  const offset = (page - 1) * pageSize;
+
+  const [items, totalRow, unreadRow] = await Promise.all([
+    db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, userId))
+      .orderBy(desc(notifications.createdAt))
+      .offset(offset)
+      .limit(pageSize),
+    db
+      .select({ value: count() })
+      .from(notifications)
+      .where(eq(notifications.userId, userId)),
+    db
+      .select({ value: count() })
+      .from(notifications)
+      .where(and(eq(notifications.userId, userId), eq(notifications.read, false))),
   ]);
 
+  const total = totalRow[0]?.value ?? 0;
+
   return {
-    items: items.map(toNotificationDto),
+    items: items.map(toNotificationRecord),
     total,
-    unreadCount,
+    unreadCount: unreadRow[0]?.value ?? 0,
     page,
     pageSize,
     totalPages: Math.ceil(total / pageSize) || 1,
@@ -290,40 +352,32 @@ export async function listNotifications(userId: Types.ObjectId, page = 1, pageSi
 }
 
 export async function markAsRead(
-  userId: Types.ObjectId,
+  userId: string,
   notificationId: string
-): Promise<NotificationDoc> {
-  if (!OBJECT_ID_RE.test(notificationId)) {
+): Promise<NotificationRecord> {
+  if (!isUuid(notificationId)) {
     throw new BadRequestError("Invalid notification id");
   }
 
-  const notification = await NotificationModel.findOneAndUpdate(
-    { _id: notificationId, userId },
-    { $set: { read: true } },
-    { returnDocument: "after" }
-  ).lean();
+  const [row] = await db
+    .update(notifications)
+    .set({ read: true, updatedAt: new Date() })
+    .where(and(eq(notifications.id, notificationId), eq(notifications.userId, userId)))
+    .returning();
 
-  if (!notification) {
+  if (!row) {
     throw new NotFoundError("Notification");
   }
 
-  return toNotificationDto(notification);
+  return toNotificationRecord(row);
 }
 
-export async function markAllAsRead(
-  userId: Types.ObjectId
-): Promise<{ updatedCount: number }> {
-  const result = await NotificationModel.updateMany(
-    { userId, read: false },
-    { $set: { read: true } }
-  );
+export async function markAllAsRead(userId: string): Promise<{ updatedCount: number }> {
+  const updated = await db
+    .update(notifications)
+    .set({ read: true, updatedAt: new Date() })
+    .where(and(eq(notifications.userId, userId), eq(notifications.read, false)))
+    .returning({ id: notifications.id });
 
-  return { updatedCount: result.modifiedCount };
-}
-
-function toNotificationDto(doc: Record<string, unknown>): NotificationDoc {
-  return {
-    ...doc,
-    id: String(doc._id),
-  } as unknown as NotificationDoc;
+  return { updatedCount: updated.length };
 }

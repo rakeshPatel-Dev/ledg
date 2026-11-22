@@ -1,19 +1,17 @@
 import type { NextFunction, Request, Response } from "express";
 import { fromNodeHeaders } from "better-auth/node";
-import { Types } from "mongoose";
 
 import { UnauthorizedError } from "../errors/index.js";
 import { getAuth } from "../../auth.js";
 import { resolveUserIdFromAuth } from "../../domains/users/repository.js";
-import { domainUserIdFromSession } from "../utils/session.js";
 
 export interface AuthRequest extends Request {
-  userId?: Types.ObjectId;
+  userId?: string;
   user?: {
     id: string;
     name: string;
     username?: string | null;
-    /** App User `_id` — the id that transactions and spaces reference. */
+    /** App user id — the id that transactions and spaces reference. */
     userId?: string | null;
     email: string;
     image?: string | null;
@@ -21,12 +19,6 @@ export interface AuthRequest extends Request {
   };
 }
 
-/**
- * `customSession` already resolves the app User `_id` and puts it on the
- * session, which is also what gets stored in Better Auth's cookie cache.
- * Prefer that value and only fall back to a DB lookup when it is missing
- * (first request for a user created before this field existed).
- */
 export async function authenticate(req: AuthRequest, _res: Response, next: NextFunction) {
   try {
     const auth = await getAuth();
@@ -38,11 +30,7 @@ export async function authenticate(req: AuthRequest, _res: Response, next: NextF
       throw new UnauthorizedError("Invalid or missing session");
     }
 
-    const userId =
-      domainUserIdFromSession(session.user) ??
-      (await resolveUserIdFromAuth(session.user));
-
-    req.userId = userId;
+    req.userId = await resolveUserIdFromAuth(session.user);
     req.user = session.user;
     next();
   } catch (error) {
@@ -65,10 +53,7 @@ export async function optionalAuthenticate(
 
     if (session?.user) {
       req.user = session.user;
-      const userId =
-        domainUserIdFromSession(session.user) ??
-        (await resolveUserIdFromAuth(session.user).catch(() => undefined));
-      req.userId = userId;
+      req.userId = await resolveUserIdFromAuth(session.user).catch(() => undefined);
     }
     next();
   } catch {

@@ -3,7 +3,7 @@ import type { Response } from "express";
 import { asyncHandler } from "../../common/utils/async-handler.js";
 import { BadRequestError } from "../../common/errors/index.js";
 import type { AuthRequest } from "../../common/middlewares/authenticate.js";
-import { transactionQuerySchema } from "../../shared/index.js";
+import { isUuid, transactionQuerySchema } from "../../shared/index.js";
 import * as transactionService from "./service.js";
 import {
   validateCreateTransaction,
@@ -69,8 +69,6 @@ export const deleteTransaction = asyncHandler(async (req: AuthRequest, res: Resp
   res.json({ success: true, data: result });
 });
 
-const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
-
 export const listAllTransactions = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     const parsed = transactionQuerySchema
@@ -84,7 +82,7 @@ export const listAllTransactions = asyncHandler(
     let spaceId: string | undefined;
     if (typeof req.query.spaceId === "string" && req.query.spaceId.trim()) {
       spaceId = req.query.spaceId.trim();
-      if (spaceId !== "all" && !OBJECT_ID_RE.test(spaceId)) {
+      if (spaceId !== "all" && !isUuid(spaceId)) {
         throw new BadRequestError("Invalid space id");
       }
     }
@@ -118,9 +116,7 @@ export const bulkDeleteTransactions = asyncHandler(
         `You can undo at most ${MAX_BULK_DELETE} transactions at once`
       );
     }
-    if (
-      !ids.every((id): id is string => typeof id === "string" && OBJECT_ID_RE.test(id))
-    ) {
+    if (!ids.every((id): id is string => typeof id === "string" && isUuid(id))) {
       throw new BadRequestError("Invalid transaction id");
     }
 

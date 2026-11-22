@@ -1,29 +1,194 @@
-import { Types } from "mongoose";
+import { and, count, desc, eq, ilike, type SQL } from "drizzle-orm";
 
+import { db, type DatabaseExecutor } from "../../db/client.js";
+import { debtSettlements, debts } from "../../db/schema.js";
 import {
-  DebtModel,
-  DebtSettlementModel,
-  type DebtDoc,
-  type DebtSettlementDoc,
-} from "./model.js";
-import type {
-  DebtDirection,
-  DebtStatus,
-  DuesSummary,
-  PersonDuesSummary,
+  getCounterpartyKey,
+  type DebtDirection,
+  type DebtStatus,
+  type DuesSummary,
+  type PaymentMethod,
+  type PersonDuesSummary,
 } from "../../shared/index.js";
-import { getCounterpartyKey } from "../../shared/index.js";
 
-export async function createDebt(data: Partial<DebtDoc>): Promise<DebtDoc> {
-  const debt = await DebtModel.create(data);
-  return debt.toObject();
+export interface DebtCounterpartyRecord {
+  name: string;
+  phone: string | null;
+  linkedUserId: string | null;
+}
+
+export interface DebtRecord {
+  id: string;
+  userId: string;
+  spaceId: string;
+  direction: DebtDirection;
+  counterparty: DebtCounterpartyRecord;
+  principal: number;
+  date: Date;
+  dueDate: Date | null;
+  note: string;
+  transactionId: string | null;
+  status: DebtStatus;
+  settledAmount: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface SettlementRecord {
+  id: string;
+  debtId: string;
+  userId: string;
+  spaceId: string;
+  amount: number;
+  date: Date;
+  paymentMethod: PaymentMethod | null;
+  note: string;
+  transactionId: string | null;
+  createdAt: Date;
+}
+
+export interface CreateDebtInput {
+  userId: string;
+  spaceId: string;
+  direction: DebtDirection;
+  counterparty: DebtCounterpartyRecord;
+  principal: number;
+  date: Date;
+  dueDate?: Date | null;
+  note?: string;
+  transactionId?: string | null;
+  status?: DebtStatus;
+  settledAmount?: number;
+}
+
+export interface UpdateDebtInput {
+  counterparty?: DebtCounterpartyRecord;
+  principal?: number;
+  date?: Date;
+  dueDate?: Date | null;
+  note?: string;
+  transactionId?: string | null;
+  status?: DebtStatus;
+  settledAmount?: number;
+}
+
+export interface CreateSettlementInput {
+  debtId: string;
+  userId: string;
+  spaceId: string;
+  amount: number;
+  date: Date;
+  paymentMethod?: PaymentMethod | null;
+  note?: string;
+  transactionId?: string | null;
+}
+
+type DebtRow = typeof debts.$inferSelect;
+type SettlementRow = typeof debtSettlements.$inferSelect;
+
+function toDebtRecord(row: DebtRow): DebtRecord {
+  return {
+    id: row.id,
+    userId: row.userId,
+    spaceId: row.spaceId,
+    direction: row.direction as DebtDirection,
+    counterparty: {
+      name: row.counterpartyName,
+      phone: row.counterpartyPhone,
+      linkedUserId: row.counterpartyLinkedUserId,
+    },
+    principal: row.principal,
+    date: row.date,
+    dueDate: row.dueDate,
+    note: row.note,
+    transactionId: row.transactionId,
+    status: row.status as DebtStatus,
+    settledAmount: row.settledAmount,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toSettlementRecord(row: SettlementRow): SettlementRecord {
+  return {
+    id: row.id,
+    debtId: row.debtId,
+    userId: row.userId,
+    spaceId: row.spaceId,
+    amount: row.amount,
+    date: row.date,
+    paymentMethod: row.paymentMethod as PaymentMethod | null,
+    note: row.note,
+    transactionId: row.transactionId,
+    createdAt: row.createdAt,
+  };
+}
+
+function toDebtRow(input: CreateDebtInput) {
+  return {
+    userId: input.userId,
+    spaceId: input.spaceId,
+    direction: input.direction,
+    counterpartyName: input.counterparty.name,
+    counterpartyPhone: input.counterparty.phone,
+    counterpartyLinkedUserId: input.counterparty.linkedUserId,
+    principal: input.principal,
+    date: input.date,
+    dueDate: input.dueDate ?? null,
+    note: input.note ?? "",
+    transactionId: input.transactionId ?? null,
+    status: input.status ?? "open",
+    settledAmount: input.settledAmount ?? 0,
+  };
+}
+
+function toDebtUpdateRow(update: UpdateDebtInput) {
+  return {
+    ...(update.counterparty
+      ? {
+          counterpartyName: update.counterparty.name,
+          counterpartyPhone: update.counterparty.phone,
+          counterpartyLinkedUserId: update.counterparty.linkedUserId,
+        }
+      : {}),
+    ...(update.principal !== undefined ? { principal: update.principal } : {}),
+    ...(update.date !== undefined ? { date: update.date } : {}),
+    ...(update.dueDate !== undefined ? { dueDate: update.dueDate } : {}),
+    ...(update.note !== undefined ? { note: update.note } : {}),
+    ...(update.transactionId !== undefined
+      ? { transactionId: update.transactionId }
+      : {}),
+    ...(update.status !== undefined ? { status: update.status } : {}),
+    ...(update.settledAmount !== undefined
+      ? { settledAmount: update.settledAmount }
+      : {}),
+    updatedAt: new Date(),
+  };
+}
+
+/** Escapes LIKE wildcards so a person search is matched literally. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+export async function createDebt(
+  input: CreateDebtInput,
+  executor: DatabaseExecutor = db
+): Promise<DebtRecord> {
+  const [row] = await executor.insert(debts).values(toDebtRow(input)).returning();
+  return toDebtRecord(row);
 }
 
 export async function findDebtById(
-  debtId: string | Types.ObjectId,
-  userId: Types.ObjectId
-): Promise<DebtDoc | null> {
-  return DebtModel.findOne({ _id: debtId, userId }).lean();
+  debtId: string,
+  userId: string
+): Promise<DebtRecord | null> {
+  const [row] = await db
+    .select()
+    .from(debts)
+    .where(and(eq(debts.id, debtId), eq(debts.userId, userId)))
+    .limit(1);
+  return row ? toDebtRecord(row) : null;
 }
 
 export interface FindDebtsOptions {
@@ -35,145 +200,161 @@ export interface FindDebtsOptions {
 }
 
 export async function findDebtsByUser(
-  userId: Types.ObjectId,
+  userId: string,
   options: FindDebtsOptions = {}
-): Promise<{ items: DebtDoc[]; total: number }> {
+): Promise<{ items: DebtRecord[]; total: number }> {
   const { status, direction, person, page = 1, pageSize = 20 } = options;
 
-  const match: Record<string, unknown> = { userId };
-
-  function escapeRegex(str: string): string {
-    return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  }
-
-  if (status && status !== "all") {
-    match.status = status;
-  }
-  if (direction) {
-    match.direction = direction;
-  }
+  const filters: SQL[] = [eq(debts.userId, userId)];
+  if (status && status !== "all") filters.push(eq(debts.status, status));
+  if (direction) filters.push(eq(debts.direction, direction));
   if (person) {
-    match["counterparty.name"] = { $regex: escapeRegex(person.trim()), $options: "i" };
+    filters.push(ilike(debts.counterpartyName, `%${escapeLike(person.trim())}%`));
   }
 
-  const skip = (page - 1) * pageSize;
+  const where = and(...filters);
 
-  const [items, total] = await Promise.all([
-    DebtModel.find(match)
-      .sort({ date: -1, _id: -1 })
-      .skip(skip)
-      .limit(pageSize)
-      .lean<DebtDoc[]>(),
-    DebtModel.countDocuments(match),
+  const [totalRow, rows] = await Promise.all([
+    db.select({ value: count() }).from(debts).where(where),
+    db
+      .select()
+      .from(debts)
+      .where(where)
+      .orderBy(desc(debts.date), desc(debts.id))
+      .offset((page - 1) * pageSize)
+      .limit(pageSize),
   ]);
 
-  return { items, total };
+  return { items: rows.map(toDebtRecord), total: totalRow[0]?.value ?? 0 };
 }
 
 export async function updateDebt(
-  debtId: string | Types.ObjectId,
-  userId: Types.ObjectId,
-  update: Partial<DebtDoc>
-): Promise<DebtDoc | null> {
-  return DebtModel.findOneAndUpdate(
-    { _id: debtId, userId },
-    { $set: update },
-    { returnDocument: "after" }
-  ).lean();
+  debtId: string,
+  userId: string,
+  update: UpdateDebtInput,
+  executor: DatabaseExecutor = db
+): Promise<DebtRecord | null> {
+  const [row] = await executor
+    .update(debts)
+    .set(toDebtUpdateRow(update))
+    .where(and(eq(debts.id, debtId), eq(debts.userId, userId)))
+    .returning();
+  return row ? toDebtRecord(row) : null;
 }
 
 export async function deleteDebt(
-  debtId: string | Types.ObjectId,
-  userId: Types.ObjectId
+  debtId: string,
+  userId: string,
+  executor: DatabaseExecutor = db
 ): Promise<boolean> {
-  const result = await DebtModel.deleteOne({ _id: debtId, userId });
-  return result.deletedCount === 1;
+  const deleted = await executor
+    .delete(debts)
+    .where(and(eq(debts.id, debtId), eq(debts.userId, userId)))
+    .returning({ id: debts.id });
+  return deleted.length > 0;
 }
 
 export async function createSettlement(
-  data: Partial<DebtSettlementDoc>
-): Promise<DebtSettlementDoc> {
-  const settlement = await DebtSettlementModel.create(data);
-  return settlement.toObject();
+  input: CreateSettlementInput,
+  executor: DatabaseExecutor = db
+): Promise<SettlementRecord> {
+  const [row] = await executor
+    .insert(debtSettlements)
+    .values({
+      debtId: input.debtId,
+      userId: input.userId,
+      spaceId: input.spaceId,
+      amount: input.amount,
+      date: input.date,
+      paymentMethod: input.paymentMethod ?? null,
+      note: input.note ?? "",
+      transactionId: input.transactionId ?? null,
+    })
+    .returning();
+  return toSettlementRecord(row);
 }
 
 export async function findSettlementsByDebt(
-  debtId: string | Types.ObjectId
-): Promise<DebtSettlementDoc[]> {
-  return DebtSettlementModel.find({ debtId })
-    .sort({ date: -1, _id: -1 })
-    .lean<DebtSettlementDoc[]>();
+  debtId: string,
+  executor: DatabaseExecutor = db
+): Promise<SettlementRecord[]> {
+  const rows = await executor
+    .select()
+    .from(debtSettlements)
+    .where(eq(debtSettlements.debtId, debtId))
+    .orderBy(desc(debtSettlements.date), desc(debtSettlements.id));
+  return rows.map(toSettlementRecord);
 }
 
 export async function findSettlementById(
-  settlementId: string | Types.ObjectId,
-  debtId: string | Types.ObjectId,
-  userId: Types.ObjectId
-): Promise<DebtSettlementDoc | null> {
-  return DebtSettlementModel.findOne({ _id: settlementId, debtId, userId }).lean();
+  settlementId: string,
+  debtId: string,
+  userId: string
+): Promise<SettlementRecord | null> {
+  const [row] = await db
+    .select()
+    .from(debtSettlements)
+    .where(
+      and(
+        eq(debtSettlements.id, settlementId),
+        eq(debtSettlements.debtId, debtId),
+        eq(debtSettlements.userId, userId)
+      )
+    )
+    .limit(1);
+  return row ? toSettlementRecord(row) : null;
+}
+
+export async function updateSettlementTransaction(
+  settlementId: string,
+  transactionId: string,
+  executor: DatabaseExecutor = db
+): Promise<void> {
+  await executor
+    .update(debtSettlements)
+    .set({ transactionId })
+    .where(eq(debtSettlements.id, settlementId));
 }
 
 export async function deleteSettlement(
-  settlementId: string | Types.ObjectId,
-  debtId: string | Types.ObjectId,
-  userId: Types.ObjectId
+  settlementId: string,
+  debtId: string,
+  userId: string,
+  executor: DatabaseExecutor = db
 ): Promise<boolean> {
-  const result = await DebtSettlementModel.deleteOne({
-    _id: settlementId,
-    debtId,
-    userId,
-  });
-  return result.deletedCount === 1;
+  const deleted = await executor
+    .delete(debtSettlements)
+    .where(
+      and(
+        eq(debtSettlements.id, settlementId),
+        eq(debtSettlements.debtId, debtId),
+        eq(debtSettlements.userId, userId)
+      )
+    )
+    .returning({ id: debtSettlements.id });
+  return deleted.length > 0;
 }
 
 export async function deleteSettlementsByDebt(
-  debtId: string | Types.ObjectId
+  debtId: string,
+  executor: DatabaseExecutor = db
 ): Promise<number> {
-  const result = await DebtSettlementModel.deleteMany({ debtId });
-  return result.deletedCount ?? 0;
+  const deleted = await executor
+    .delete(debtSettlements)
+    .where(eq(debtSettlements.debtId, debtId))
+    .returning({ id: debtSettlements.id });
+  return deleted.length;
 }
 
-/**
- * Remove every settlement that belongs to the given spaces. Used when a space
- * is deleted so dues cannot outlive their ledger.
- */
-export async function deleteSettlementsBySpaceIds(
-  spaceIds: Types.ObjectId[]
-): Promise<number> {
-  if (spaceIds.length === 0) return 0;
-
-  const result = await DebtSettlementModel.deleteMany({
-    spaceId: { $in: spaceIds },
-  });
-  return result.deletedCount ?? 0;
-}
-
-/**
- * Remove every due that belongs to the given spaces. Settlements must be
- * removed first so no settlement is left pointing at a missing due.
- */
-export async function deleteDebtsBySpaceIds(spaceIds: Types.ObjectId[]): Promise<number> {
-  if (spaceIds.length === 0) return 0;
-
-  const result = await DebtModel.deleteMany({ spaceId: { $in: spaceIds } });
-  return result.deletedCount ?? 0;
-}
-
-export async function deleteDuesBySpaceIds(
-  spaceIds: Types.ObjectId[]
-): Promise<{ debts: number; settlements: number }> {
-  const settlements = await deleteSettlementsBySpaceIds(spaceIds);
-  const debts = await deleteDebtsBySpaceIds(spaceIds);
-  return { debts, settlements };
-}
-
-export async function getDuesSummary(userId: Types.ObjectId): Promise<DuesSummary> {
+export async function getDuesSummary(userId: string): Promise<DuesSummary> {
   const now = new Date();
 
   // Newest first so the most recent spelling of a person's name/phone wins.
-  const debts = await DebtModel.find({ userId })
-    .sort({ date: -1, _id: -1 })
-    .lean<DebtDoc[]>();
+  const rows = await db
+    .select()
+    .from(debts)
+    .where(eq(debts.userId, userId))
+    .orderBy(desc(debts.date), desc(debts.id));
 
   let owedToMe = 0;
   let iOwe = 0;
@@ -193,16 +374,14 @@ export async function getDuesSummary(userId: Types.ObjectId): Promise<DuesSummar
     }
   >();
 
-  for (const debt of debts) {
+  for (const debt of rows) {
     const isUnsettled = debt.status !== "settled";
-    const remaining = Math.max(0, debt.principal - (debt.settledAmount ?? 0));
-    const personName = debt.counterparty.name.trim().replace(/\s+/g, " ");
+    const remaining = Math.max(0, debt.principal - debt.settledAmount);
+    const personName = debt.counterpartyName.trim().replace(/\s+/g, " ");
     const personKey = getCounterpartyKey({
       name: personName,
-      phone: debt.counterparty.phone,
-      linkedUserId: debt.counterparty.linkedUserId
-        ? String(debt.counterparty.linkedUserId)
-        : null,
+      phone: debt.counterpartyPhone ?? undefined,
+      linkedUserId: debt.counterpartyLinkedUserId,
     });
 
     let personEntry = personMap.get(personKey);
@@ -210,28 +389,26 @@ export async function getDuesSummary(userId: Types.ObjectId): Promise<DuesSummar
       personEntry = {
         key: personKey,
         name: personName,
-        phone: debt.counterparty.phone ?? undefined,
-        linkedUserId: debt.counterparty.linkedUserId
-          ? String(debt.counterparty.linkedUserId)
-          : null,
+        phone: debt.counterpartyPhone ?? undefined,
+        linkedUserId: debt.counterpartyLinkedUserId,
         owedToMe: 0,
         iOwe: 0,
         activeCount: 0,
       };
       personMap.set(personKey, personEntry);
     }
-    if (debt.counterparty.phone && !personEntry.phone) {
-      personEntry.phone = debt.counterparty.phone;
+    if (debt.counterpartyPhone && !personEntry.phone) {
+      personEntry.phone = debt.counterpartyPhone;
     }
-    if (debt.counterparty.linkedUserId && !personEntry.linkedUserId) {
-      personEntry.linkedUserId = String(debt.counterparty.linkedUserId);
+    if (debt.counterpartyLinkedUserId && !personEntry.linkedUserId) {
+      personEntry.linkedUserId = debt.counterpartyLinkedUserId;
     }
 
     if (isUnsettled) {
       activeCount += 1;
       personEntry.activeCount += 1;
 
-      if (debt.dueDate && new Date(debt.dueDate) < now) {
+      if (debt.dueDate && debt.dueDate < now) {
         overdueCount += 1;
       }
 

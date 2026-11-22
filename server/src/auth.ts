@@ -7,14 +7,23 @@ import { connectDatabase } from "./database/index.js";
 import { logger } from "./config/logger.js";
 import {
   deleteUserWithData,
+  findUserByEmail,
   upsertUserFromAuth,
-  generateUsername,
-  authUserFilter,
+  writeUniqueUsername,
   type AuthUser,
 } from "./domains/users/repository.js";
-import { UserModel } from "./domains/users/model.js";
-import { ensureDefaultSpace } from "./domains/spaces/repository.js";
+import { ensureDefaultSpace, findSpacesByOwner } from "./domains/spaces/repository.js";
 import { sendVerificationEmail } from "./lib/email.js";
+
+/**
+ * Temporary bridge for the better-auth Mongo `user` collection. Deleted with
+ * the rest of better-auth in Phase 5.
+ */
+function authUserFilter(betterAuthId: string): Record<string, unknown> {
+  return /^[0-9a-fA-F]{24}$/.test(betterAuthId)
+    ? { _id: new mongoose.Types.ObjectId(betterAuthId) }
+    : { _id: betterAuthId };
+}
 
 function getTrustedOrigins(): string[] {
   const origins = new Set<string>();
@@ -62,16 +71,12 @@ async function syncAuthUserFields(
  */
 async function allocateAndPersistUsername(
   user: { id: string; email?: string | null; name?: string | null },
-  domainUserId?: mongoose.Types.ObjectId
+  domainUserId?: string
 ): Promise<string> {
   const emailPrefix = (user.email ?? "").split("@")[0] || user.name || "user";
-  const username = await generateUsername(emailPrefix);
-
-  if (domainUserId) {
-    await UserModel.updateOne({ _id: domainUserId }, { $set: { username } }).catch(
-      () => null
-    );
-  }
+  const username = domainUserId
+    ? await writeUniqueUsername(domainUserId, emailPrefix)
+    : emailPrefix;
 
   await syncAuthUserFields(user.id, { username });
 
@@ -176,21 +181,18 @@ async function createAuth() {
         let userId = sessionUser.userId ?? null;
 
         if (!username || !userId) {
-          const domainUser = (await UserModel.findOne({ betterAuthId: user.id })
-            .select("_id username")
-            .lean()) as {
-            _id: mongoose.Types.ObjectId;
-            username?: string | null;
-          } | null;
+          const domainUser = user.email
+            ? await findUserByEmail(user.email).catch(() => null)
+            : null;
 
           if (!username) {
             username =
               domainUser?.username ??
-              (await allocateAndPersistUsername(user, domainUser?._id));
+              (await allocateAndPersistUsername(user, domainUser?.id));
           }
 
-          if (!userId && domainUser?._id) {
-            userId = domainUser._id.toString();
+          if (!userId && domainUser) {
+            userId = domainUser.id;
             await syncAuthUserFields(user.id, { userId });
           }
         }
@@ -259,24 +261,22 @@ async function createAuth() {
         },
         delete: {
           before: async (user) => {
-            const domainUser = await UserModel.findOne({ betterAuthId: user.id })
-              .select("_id")
-              .lean();
-            if (domainUser) {
-              const ownedShared = await mongoose.model("Space").countDocuments({
-                ownerId: domainUser._id,
-                isShared: true,
-              });
-              if (ownedShared > 0) {
-                throw new Error(
-                  "Cannot delete account while you own shared spaces with other members. Please transfer ownership or delete those spaces first."
-                );
-              }
+            const domainUser = user.email
+              ? await findUserByEmail(user.email).catch(() => null)
+              : null;
+            if (!domainUser) return;
+
+            const owned = await findSpacesByOwner(domainUser.id);
+            if (owned.some((space) => space.isShared)) {
+              throw new Error(
+                "Cannot delete account while you own shared spaces with other members. Please transfer ownership or delete those spaces first."
+              );
             }
           },
           after: async (user) => {
             try {
-              await deleteUserWithData(user.id);
+              const domainUser = user.email ? await findUserByEmail(user.email) : null;
+              if (domainUser) await deleteUserWithData(domainUser.id);
             } catch (error) {
               logger.error({ error }, "Failed to delete app user data");
             }

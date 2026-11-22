@@ -31,6 +31,11 @@ export const sql = postgres(resolveConnectionString(), {
 
 export const db = drizzle(sql, { schema });
 
+/** The pooled client, or a transaction handle passed by `db.transaction`. */
+export type Database = typeof db;
+export type DatabaseTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+export type DatabaseExecutor = Database | DatabaseTransaction;
+
 export async function checkDatabase(): Promise<boolean> {
   try {
     await sql`select 1`;

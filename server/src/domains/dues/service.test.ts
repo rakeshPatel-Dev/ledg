@@ -1,13 +1,13 @@
-import mongoose, { Types } from "mongoose";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { and, count, eq } from "drizzle-orm";
 
 import { BadRequestError, ConflictError } from "../../common/errors/index.js";
-import { SpaceModel } from "../spaces/model.js";
+import { closeDatabase, db } from "../../db/client.js";
+import { debtSettlements, debts, transactions, users } from "../../db/schema.js";
+import { resetDatabase } from "../../test/db.js";
 import * as spaceRepository from "../spaces/repository.js";
-import { DebtModel, DebtSettlementModel } from "./model.js";
-import { TransactionModel } from "../transactions/model.js";
 import * as transactionService from "../transactions/service.js";
-import { UserModel } from "../users/model.js";
 import {
   createDue,
   deleteDue,
@@ -17,37 +17,29 @@ import {
   updateDue,
 } from "./service.js";
 
-const TEST_URI = process.env.MONGODB_TEST_URI ?? "mongodb://localhost:27017/ledg_test";
-
 describe("dues service", () => {
-  let userId: Types.ObjectId;
+  let userId: string;
   let spaceId: string;
 
   beforeAll(async () => {
-    await mongoose.connect(TEST_URI);
-    await mongoose.connection.db?.dropDatabase();
+    await resetDatabase();
   });
 
   afterAll(async () => {
-    await mongoose.connection.db?.dropDatabase();
-    await mongoose.disconnect();
+    await resetDatabase();
+    await closeDatabase();
   });
 
   beforeEach(async () => {
-    await Promise.all([
-      UserModel.deleteMany({}),
-      SpaceModel.deleteMany({}),
-      TransactionModel.deleteMany({}),
-      DebtModel.deleteMany({}),
-      DebtSettlementModel.deleteMany({}),
-    ]);
+    await resetDatabase();
 
-    const user = await UserModel.create({
+    userId = randomUUID();
+    await db.insert(users).values({
+      id: userId,
       email: "dues@example.com",
       name: "Dues User",
       fullName: "Dues User",
     });
-    userId = user._id as Types.ObjectId;
 
     const space = await spaceRepository.createSpace(
       {
@@ -58,7 +50,7 @@ describe("dues service", () => {
       },
       { name: "Personal", type: "personal" }
     );
-    spaceId = String(space.id);
+    spaceId = space.id;
   });
 
   function dueInput(overrides: Record<string, unknown> = {}) {
@@ -78,12 +70,21 @@ describe("dues service", () => {
     return createDue(userId, dueInput(overrides));
   }
 
+  async function findTransaction(id: string) {
+    const [row] = await db
+      .select()
+      .from(transactions)
+      .where(eq(transactions.id, id))
+      .limit(1);
+    return row ?? null;
+  }
+
   it("stamps the opening transaction with dueId", async () => {
     const due = await createTestDue();
-    const txn = await TransactionModel.findById(due.transactionId).lean();
+    const txn = await findTransaction(due.transactionId!);
 
     expect(txn).not.toBeNull();
-    expect(String(txn?.dueId)).toBe(due.id);
+    expect(txn?.dueId).toBe(due.id);
     expect(txn?.source).toBe("dues");
   });
 
@@ -97,13 +98,13 @@ describe("dues service", () => {
       note: "",
     });
 
-    const transactions = await TransactionModel.find({
-      spaceId: new Types.ObjectId(spaceId),
-      source: "dues",
-    }).lean();
+    const rows = await db
+      .select()
+      .from(transactions)
+      .where(and(eq(transactions.spaceId, spaceId), eq(transactions.source, "dues")));
 
-    expect(transactions).toHaveLength(2);
-    expect(transactions.every((txn) => String(txn.dueId) === due.id)).toBe(true);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((txn) => txn.dueId === due.id)).toBe(true);
   });
 
   it("edits a due and keeps the opening transaction in sync", async () => {
@@ -124,7 +125,7 @@ describe("dues service", () => {
     expect(updated.dueDate).toBeNull();
     expect(updated.note).toBe("Dinner");
 
-    const txn = await TransactionModel.findById(due.transactionId).lean();
+    const txn = await findTransaction(due.transactionId!);
     expect(txn?.amount).toBe(800);
     expect(txn?.paymentMethod).toBe("card");
     expect(txn?.note).toBe("Dinner");
@@ -138,7 +139,7 @@ describe("dues service", () => {
       counterparty: { name: "Samuel", phone: "9800000000" },
     });
 
-    const txn = await TransactionModel.findById(due.transactionId).lean();
+    const txn = await findTransaction(due.transactionId!);
     expect(txn?.note).toBe("Lent to Samuel");
   });
 
@@ -154,10 +155,10 @@ describe("dues service", () => {
       BadRequestError
     );
 
-    const stored = await DebtModel.findById(due.id).lean();
+    const [stored] = await db.select().from(debts).where(eq(debts.id, due.id)).limit(1);
     expect(stored?.principal).toBe(1000);
 
-    const txn = await TransactionModel.findById(due.transactionId).lean();
+    const txn = await findTransaction(due.transactionId!);
     expect(txn?.amount).toBe(1000);
   });
 
@@ -227,8 +228,10 @@ describe("dues service", () => {
       note: "",
     });
 
-    const unrelated = await TransactionModel.create({
-      spaceId: new Types.ObjectId(spaceId),
+    const unrelatedId = randomUUID();
+    await db.insert(transactions).values({
+      id: unrelatedId,
+      spaceId,
       category: "Food",
       type: "expense",
       amount: 50,
@@ -236,12 +239,9 @@ describe("dues service", () => {
       date: new Date("2026-11-04T06:00:00.000Z"),
       paymentMethod: "cash",
       source: "manual",
-      createdBy: {
-        userId,
-        name: "Dues User",
-        email: "dues@example.com",
-        username: null,
-      },
+      createdByUserId: userId,
+      createdByName: "Dues User",
+      createdByEmail: "dues@example.com",
     });
 
     const result = await deleteDue(userId, due.id);
@@ -252,12 +252,26 @@ describe("dues service", () => {
       deletedTransactions: 3,
     });
 
-    expect(await DebtModel.findById(due.id).lean()).toBeNull();
-    expect(await DebtSettlementModel.countDocuments({ debtId: due.id })).toBe(0);
-    expect(
-      await TransactionModel.countDocuments({ dueId: new Types.ObjectId(due.id) })
-    ).toBe(0);
-    expect(await TransactionModel.findById(unrelated._id).lean()).not.toBeNull();
+    const [storedDebt] = await db
+      .select()
+      .from(debts)
+      .where(eq(debts.id, due.id))
+      .limit(1);
+    expect(storedDebt).toBeUndefined();
+
+    const [settlementCount] = await db
+      .select({ value: count() })
+      .from(debtSettlements)
+      .where(eq(debtSettlements.debtId, due.id));
+    expect(settlementCount.value).toBe(0);
+
+    const [dueTxnCount] = await db
+      .select({ value: count() })
+      .from(transactions)
+      .where(eq(transactions.dueId, due.id));
+    expect(dueTxnCount.value).toBe(0);
+
+    expect(await findTransaction(unrelatedId)).not.toBeNull();
   });
 
   it("blocks editing a dues-sourced transaction", async () => {
@@ -324,7 +338,12 @@ describe("dues service", () => {
     });
 
     it("groups by linked user even when the display name changes", async () => {
-      const linkedUserId = new Types.ObjectId().toString();
+      const linkedUserId = randomUUID();
+      await db.insert(users).values({
+        id: linkedUserId,
+        email: "dave@example.com",
+        name: "Dave",
+      });
 
       await createTestDue({
         counterparty: { name: "Dave", linkedUserId },

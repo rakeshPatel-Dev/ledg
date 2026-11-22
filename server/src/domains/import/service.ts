@@ -1,5 +1,3 @@
-import { Types } from "mongoose";
-
 import { BadRequestError } from "../../common/errors/index.js";
 import {
   importTransactionRowSchema,
@@ -8,7 +6,7 @@ import {
   type ImportTransactionRow,
 } from "../../shared/index.js";
 import { invalidateDashboardCache } from "../analytics/cache.js";
-import type { SpaceDoc } from "../spaces/model.js";
+import type { SpaceRecord } from "../spaces/repository.js";
 import * as spaceRepository from "../spaces/repository.js";
 import * as transactionRepository from "../transactions/repository.js";
 import { getUserContext } from "../transactions/user-context.js";
@@ -55,29 +53,27 @@ function firstIssue(error: { issues: Array<{ message: string }> }): string {
  * CSV exports only carry a date and time.
  */
 export async function importTransactions(
-  userId: Types.ObjectId,
+  userId: string,
   input: ImportInput
 ): Promise<ImportResult> {
   const user = await getUserContext(userId);
   const spaces = await spaceRepository.findSpacesForUser(userId);
-  const spaceById = new Map(spaces.map((space) => [String(space.id), space]));
-  const spaceByName = new Map<string, SpaceDoc>();
+  const spaceById = new Map(spaces.map((space) => [space.id, space]));
+  const spaceByName = new Map<string, SpaceRecord>();
 
   for (const space of spaces) {
     const key = space.name.trim().toLowerCase();
     const existing = spaceByName.get(key);
     // Prefer a space the user owns when two share a name.
-    if (!existing || space.ownerId.toString() === userId.toString()) {
+    if (!existing || space.ownerId === userId) {
       spaceByName.set(key, space);
     }
   }
 
   let spacesCreated = 0;
   // The space cap counts owned spaces, not memberships (see countUserSpaces).
-  let spaceCount = spaces.filter(
-    (space) => space.ownerId.toString() === userId.toString()
-  ).length;
-  let targetSpace: SpaceDoc | null = null;
+  let spaceCount = spaces.filter((space) => space.ownerId === userId).length;
+  let targetSpace: SpaceRecord | null = null;
 
   if (input.targetSpaceId) {
     targetSpace = spaceById.get(input.targetSpaceId) ?? null;
@@ -108,7 +104,7 @@ export async function importTransactions(
       continue;
     }
 
-    let space: SpaceDoc | null = targetSpace;
+    let space: SpaceRecord | null = targetSpace;
 
     if (!space) {
       // A backup restored into another account carries stale space ids, so
@@ -143,7 +139,7 @@ export async function importTransactions(
           { name, type: "personal" }
         );
         space = created;
-        spaceById.set(String(created.id), created);
+        spaceById.set(created.id, created);
         spaceByName.set(name.toLowerCase(), created);
         spaceCount += 1;
         spacesCreated += 1;
@@ -166,7 +162,7 @@ export async function importTransactions(
       continue;
     }
 
-    resolved.push({ index, spaceId: String(space.id), row, date });
+    resolved.push({ index, spaceId: space.id, row, date });
   }
 
   if (resolved.length === 0) {
@@ -183,7 +179,7 @@ export async function importTransactions(
   const normalised = resolved.map(({ spaceId, row, date }) => ({
     spaceId,
     doc: {
-      spaceId: new Types.ObjectId(spaceId),
+      spaceId,
       category: row.category,
       type: row.type,
       amount: row.amount,
@@ -210,13 +206,13 @@ export async function importTransactions(
 
   if (input.skipDuplicates) {
     const existing = await transactionRepository.findTransactionsForDedupe(
-      affectedSpaceIds.map((id) => new Types.ObjectId(id)),
+      affectedSpaceIds,
       from,
       to
     );
     const seen = new Set(
       existing.map((transaction) =>
-        dedupeKey(String(transaction.spaceId), {
+        dedupeKey(transaction.spaceId, {
           type: transaction.type,
           amount: transaction.amount,
           category: transaction.category,
@@ -255,7 +251,7 @@ export async function importTransactions(
 
   // Refresh every affected user's dashboard. A restore should not emit one
   // notification per row for the other members of a shared space.
-  const affectedUsers = new Set<string>([String(userId)]);
+  const affectedUsers = new Set<string>([userId]);
   for (const spaceId of affectedSpaceIds) {
     for (const member of spaceById.get(spaceId)?.members ?? []) {
       affectedUsers.add(String(member.userId));
