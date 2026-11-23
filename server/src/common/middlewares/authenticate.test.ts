@@ -42,11 +42,13 @@ async function signToken(
     issuer?: string;
     audience?: string;
     expiresIn?: string | number;
+    email?: string;
+    metadata?: Record<string, unknown>;
   } = {}
 ): Promise<string> {
   return new SignJWT({
-    email: "auth@example.com",
-    user_metadata: { name: "Auth User" },
+    email: overrides.email ?? "auth@example.com",
+    user_metadata: overrides.metadata ?? { name: "Auth User" },
   })
     .setProtectedHeader({ alg: "ES256" })
     .setSubject(overrides.subject ?? userId)
@@ -104,6 +106,33 @@ describe("auth middleware", () => {
       username: "authuser",
     });
     expect(req.userId).toBe(userId);
+  });
+
+  it("bootstraps a Google profile from full_name and picture claims", async () => {
+    const googleId = randomUUID();
+    const req = requestWith(
+      await signToken({
+        subject: googleId,
+        email: "google@example.com",
+        metadata: {
+          full_name: "Google User",
+          picture: "https://example.com/pic.png",
+        },
+      })
+    );
+    const next = nextSpy();
+
+    await authenticate(req, {} as Response, next);
+
+    expect(next.mock.calls[0][0]).toBeUndefined();
+    expect(req.user).toMatchObject({
+      id: googleId,
+      userId: googleId,
+      name: "Google User",
+      email: "google@example.com",
+      image: "https://example.com/pic.png",
+    });
+    expect(req.user?.username).toMatch(/^[a-z0-9_]{3,30}$/);
   });
 
   it("rejects a missing bearer token", async () => {
