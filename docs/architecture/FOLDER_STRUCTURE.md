@@ -246,15 +246,20 @@ Feature-specific components should remain inside their feature folder.
 # Backend Structure
 
 ```text
-apps/api/
+server/
 
 src/
 
-├── config/
-├── database/
-├── common/
-├── domains/
+├── config/          # env, logger, redis, error tracking
+├── db/              # Drizzle schema and client
+├── common/          # errors, middlewares, utils
+├── domains/         # feature modules
+├── lib/             # Supabase admin, email, external services
+├── scripts/         # seed and operational scripts
+├── shared/          # synced shared constants and schemas
+├── test/            # Postgres test harness
 ├── app.ts
+├── routes.ts
 └── server.ts
 ```
 
@@ -274,8 +279,6 @@ controller.ts
 service.ts
 
 repository.ts
-
-model.ts
 
 routes.ts
 
@@ -319,7 +322,7 @@ Repository
 
 ↓
 
-MongoDB
+Postgres (Drizzle)
 ```
 
 Responsibilities
@@ -342,15 +345,11 @@ Service
 
 Repository
 
-- Handles database access
-
-Model
-
-- Defines MongoDB schema
+- Handles database access through Drizzle
 
 Mapper
 
-- Converts database models to API responses
+- Converts database rows to API responses
 
 ---
 

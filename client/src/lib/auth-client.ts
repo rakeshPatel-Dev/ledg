@@ -1,11 +1,22 @@
-import { createAuthClient } from "better-auth/react";
-import { customSessionClient } from "better-auth/client/plugins";
+import { createClient } from "@supabase/supabase-js";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "/api/v1";
-const API_ORIGIN =
-  API_URL.replace(/\/api\/v1$/, "").replace(/\/+$/, "") || window.location.origin;
+/**
+ * Supabase browser client. Session persistence and token refresh are handled
+ * by supabase-js; the API only ever receives the access token as a bearer
+ * header, so there are no auth cookies in this app.
+ */
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL ?? "http://127.0.0.1:54321";
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY ?? "public-anon-key";
 
-export const authClient = createAuthClient({
-  baseURL: API_ORIGIN,
-  plugins: [customSessionClient()],
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+  },
 });
+
+/** Absolute URL for Supabase email links (must be in the redirect allow list). */
+export function authRedirectUrl(path: string): string {
+  return new URL(path, window.location.origin).toString();
+}

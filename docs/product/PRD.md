@@ -525,11 +525,11 @@ Backend
 
 Database
 
-- MongoDB Atlas
+- Supabase Postgres (Drizzle ORM)
 
 Authentication
 
-- Clerk
+- Supabase Auth
 
 Deployment
 

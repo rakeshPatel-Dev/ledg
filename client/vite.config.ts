@@ -16,12 +16,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes("node_modules")) {
-            if (
-              id.includes("better-auth") ||
-              id.includes("better-call") ||
-              id.includes("@better-fetch") ||
-              id.includes("nanostores")
-            ) {
+            if (id.includes("@supabase")) {
               return "auth";
             }
             if (

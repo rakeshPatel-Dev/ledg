@@ -214,12 +214,19 @@ export async function inviteMember(
     : await findUserByEmail(normalizedEmail);
 
   if (existingUser) {
-    // Email-only invites of registered users have no username snapshot until now.
-    if (existingUser.username && invitation.inviteeUsername !== existingUser.username) {
+    // Link the account even before its first API request allocates a username;
+    // the username snapshot can catch up on a later invite/resend.
+    const inviteeId = invitation.inviteeId ?? existingUser.id;
+    const inviteeUsername = existingUser.username ?? invitation.inviteeUsername;
+
+    if (
+      inviteeId !== invitation.inviteeId ||
+      inviteeUsername !== invitation.inviteeUsername
+    ) {
       invitation =
         (await invitationRepo.updateInvitation(invitation.id, {
-          inviteeUsername: existingUser.username,
-          inviteeId: invitation.inviteeId ?? existingUser.id,
+          inviteeUsername,
+          inviteeId,
         })) ?? invitation;
     }
 

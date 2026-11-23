@@ -2,17 +2,16 @@ import { and, eq, ne, sql } from "drizzle-orm";
 
 import { db } from "../../db/client.js";
 import {
-  notifications,
-  notificationPreferences,
   spaceInvitations,
   spaceMembers,
   spaces,
   transactions,
   users,
 } from "../../db/schema.js";
-import { RESERVED_USERNAMES, isUuid } from "../../shared/index.js";
+import { ConflictError } from "../../common/errors/index.js";
+import { RESERVED_USERNAMES } from "../../shared/index.js";
 
-export interface AuthUser {
+export interface AuthIdentity {
   id: string;
   name?: string | null;
   username?: string | null;
@@ -167,15 +166,10 @@ export async function writeUniqueUsername(
 /**
  * Creates or refreshes the profile for an authenticated user. On Supabase the
  * `handle_new_user` trigger already inserts the row, so this is normally an
- * update. `authUser.id` must be the Supabase `auth.users.id` (a UUID).
+ * update. It also acts as the fallback when the trigger is unavailable (for
+ * example on a plain local Postgres used for tests).
  */
-export async function upsertUserFromAuth(authUser: AuthUser): Promise<string> {
-  if (!isUuid(authUser.id)) {
-    throw new Error(
-      "Auth user id is not a UUID. Complete the Supabase Auth cutover before using Postgres profiles."
-    );
-  }
-
+export async function upsertUserFromAuth(authUser: AuthIdentity): Promise<string> {
   const email = (authUser.email ?? "").trim().toLowerCase();
   const name = authUser.name ?? "";
   const emailPrefix = email.split("@")[0] || name || "user";
@@ -183,13 +177,16 @@ export async function upsertUserFromAuth(authUser: AuthUser): Promise<string> {
   const existing = await findUserById(authUser.id);
 
   if (existing) {
-    const updates: Partial<typeof users.$inferInsert> = {
-      email,
-      name,
-      fullName: name,
-      emailVerified: authUser.emailVerified ?? false,
-      updatedAt: new Date(),
-    };
+    // Never blank app-owned fields just because the token omitted a claim.
+    const updates: Partial<typeof users.$inferInsert> = { updatedAt: new Date() };
+    if (email) updates.email = email;
+    if (name) {
+      updates.name = name;
+      updates.fullName = name;
+    }
+    if (authUser.emailVerified !== undefined) {
+      updates.emailVerified = authUser.emailVerified;
+    }
     if (authUser.image) updates.image = authUser.image;
 
     await db.update(users).set(updates).where(eq(users.id, authUser.id));
@@ -226,35 +223,6 @@ export async function upsertUserFromAuth(authUser: AuthUser): Promise<string> {
   }
 
   throw lastError ?? new Error("Failed to find or create user");
-}
-
-export async function resolveUserIdFromAuth(authUser: AuthUser): Promise<string> {
-  if (isUuid(authUser.id)) {
-    const existing = await findUserById(authUser.id);
-    if (existing) {
-      if (!existing.username) {
-        const emailPrefix =
-          (authUser.email ?? existing.email).split("@")[0] ||
-          authUser.name ||
-          existing.name ||
-          "user";
-        await writeUniqueUsername(existing.id, emailPrefix);
-      }
-      return existing.id;
-    }
-    return upsertUserFromAuth(authUser);
-  }
-
-  // Transitional bridge for the old better-auth session ids: map by email so
-  // local development can run the Postgres repositories before Phase 5.
-  if (authUser.email) {
-    const byEmail = await findUserByEmail(authUser.email);
-    if (byEmail) return byEmail.id;
-  }
-
-  throw new Error(
-    "Auth user id is not a UUID. Complete the Supabase Auth cutover before using Postgres profiles."
-  );
 }
 
 /**
@@ -321,78 +289,65 @@ export async function updateUserProfile(
   });
 }
 
-export async function updateUserEmail(id: string, email: string): Promise<void> {
-  await db
-    .update(users)
-    .set({
-      email: email.trim().toLowerCase(),
-      emailVerified: false,
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, id));
+/**
+ * Guard and snapshot before deleting the Supabase auth user. Deleting
+ * `auth.users` cascades `public.users`, which in turn cascades owned spaces,
+ * memberships, invitations, notifications, and preferences.
+ *
+ * Shared spaces owned by the user must be transferred or deleted first,
+ * otherwise the cascade would take other members' data with it. Spaces the
+ * user merely belongs to keep existing; their `is_shared` flag is recomputed
+ * after the cascade.
+ */
+export async function prepareUserDeletion(id: string): Promise<string[]> {
+  // Check actual membership rather than the denormalized `is_shared` flag: a
+  // stale flag must never let an owner cascade-delete another member's data.
+  const ownedShared = await db
+    .select({ id: spaces.id })
+    .from(spaces)
+    .innerJoin(spaceMembers, eq(spaceMembers.spaceId, spaces.id))
+    .where(and(eq(spaces.ownerId, id), eq(spaceMembers.role, "member")))
+    .limit(1);
+
+  if (ownedShared.length > 0) {
+    throw new ConflictError(
+      "Cannot delete account while you own shared spaces with other members. Please transfer ownership or delete those spaces first."
+    );
+  }
+
+  const memberSpaces = await db
+    .select({ spaceId: spaceMembers.spaceId })
+    .from(spaceMembers)
+    .where(eq(spaceMembers.userId, id));
+
+  const ownedSpaces = await db
+    .select({ id: spaces.id })
+    .from(spaces)
+    .where(eq(spaces.ownerId, id));
+
+  const ownedSpaceIds = new Set(ownedSpaces.map((space) => space.id));
+  return [
+    ...new Set(
+      memberSpaces
+        .map((member) => member.spaceId)
+        .filter((spaceId) => !ownedSpaceIds.has(spaceId))
+    ),
+  ];
 }
 
-/**
- * Deletes a user and their owned data. Shared spaces owned by the user must be
- * transferred or deleted first, otherwise deleting the owner would cascade
- * into other members' data. Memberships in other people's spaces are removed
- * and the space's `is_shared` flag is recomputed.
- */
-export async function deleteUserWithData(id: string): Promise<void> {
-  await db.transaction(async (tx) => {
-    const ownedShared = await tx
-      .select({ id: spaces.id })
-      .from(spaces)
-      .where(and(eq(spaces.ownerId, id), eq(spaces.isShared, true)))
-      .limit(1);
-
-    if (ownedShared.length > 0) {
-      throw new Error(
-        "Cannot delete account while you own shared spaces with other members. Please transfer ownership or delete those spaces first."
-      );
-    }
-
-    const memberSpaces = await tx
-      .select({ spaceId: spaceMembers.spaceId })
-      .from(spaceMembers)
-      .where(eq(spaceMembers.userId, id));
-
-    const otherSpaces = await tx
-      .select({ id: spaces.id })
-      .from(spaces)
-      .where(ne(spaces.ownerId, id));
-
-    const otherSpaceIds = new Set(otherSpaces.map((space) => space.id));
-    const affectedSpaceIds = [
-      ...new Set(
-        memberSpaces
-          .map((member) => member.spaceId)
-          .filter((spaceId) => otherSpaceIds.has(spaceId))
-      ),
-    ];
-
-    await tx.delete(spaceMembers).where(eq(spaceMembers.userId, id));
-
-    for (const spaceId of affectedSpaceIds) {
-      await tx
-        .update(spaces)
-        .set({
-          isShared: sql`exists (
-            select 1 from ${spaceMembers}
-            where ${spaceMembers.spaceId} = ${spaceId}
-              and ${spaceMembers.role} = 'member'
-          )`,
-          updatedAt: new Date(),
-        })
-        .where(eq(spaces.id, spaceId));
-    }
-
-    // Deleting the user cascades owned spaces, debts, settlements, and
-    // invitations. Notifications and preferences are explicit for clarity.
-    await tx.delete(notifications).where(eq(notifications.userId, id));
-    await tx
-      .delete(notificationPreferences)
-      .where(eq(notificationPreferences.userId, id));
-    await tx.delete(users).where(eq(users.id, id));
-  });
+/** Recomputes `is_shared` after a member's row was removed by the cascade. */
+export async function recomputeSharedSpaces(spaceIds: string[]): Promise<void> {
+  for (const spaceId of spaceIds) {
+    await db
+      .update(spaces)
+      .set({
+        isShared: sql`exists (
+          select 1 from ${spaceMembers}
+          where ${spaceMembers.spaceId} = ${spaceId}
+            and ${spaceMembers.role} = 'member'
+        )`,
+        updatedAt: new Date(),
+      })
+      .where(eq(spaces.id, spaceId));
+  }
 }

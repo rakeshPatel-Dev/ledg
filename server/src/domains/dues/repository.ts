@@ -350,11 +350,13 @@ export async function getDuesSummary(userId: string): Promise<DuesSummary> {
   const now = new Date();
 
   // Newest first so the most recent spelling of a person's name/phone wins.
+  // `created_at` preserves creation order when two dues share a date; the UUID
+  // is only a deterministic tiebreaker.
   const rows = await db
     .select()
     .from(debts)
     .where(eq(debts.userId, userId))
-    .orderBy(desc(debts.date), desc(debts.id));
+    .orderBy(desc(debts.date), desc(debts.createdAt), desc(debts.id));
 
   let owedToMe = 0;
   let iOwe = 0;

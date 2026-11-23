@@ -8,9 +8,11 @@
 
 # Authentication
 
-Handled by Clerk.
+Handled by Supabase Auth.
 
-Backend validates JWT.
+Protected routes require `Authorization: Bearer <access_token>`. The backend
+verifies the JWT against the project JWKS and resolves the profile from
+`public.users`.
 
 ---
 
@@ -158,15 +160,37 @@ Returns
 
 GET
 
+/me/profile
+
+Current profile
+
+PATCH
+
+/me/profile
+
+Update name and/or username
+
+PATCH
+
+/me/username
+
+Update username
+
+GET
+
+/me/provider
+
+Auth provider (`email` or `google`)
+
+DELETE
+
 /me
 
-Current user
+Delete the account and owned data. Refused while the user owns a shared space
+with other members.
 
-PUT
-
-/me
-
-Update profile
+Email and password changes happen directly in the client through
+`supabase.auth.updateUser`; the API has no password or email routes.
 
 ---
 

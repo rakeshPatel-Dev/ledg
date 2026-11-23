@@ -20,6 +20,8 @@ const SettingsPage = lazy(() => import("@/pages/settings"));
 const ProfilePage = lazy(() => import("@/pages/profile"));
 const SignInPage = lazy(() => import("@/pages/sign-in"));
 const SignUpPage = lazy(() => import("@/pages/sign-up"));
+const ForgotPasswordPage = lazy(() => import("@/pages/forgot-password"));
+const ResetPasswordPage = lazy(() => import("@/pages/reset-password"));
 const WelcomePage = lazy(() => import("@/pages/welcome"));
 const PrivacyPolicyPage = lazy(() => import("@/pages/privacy-policy"));
 const TermsOfServicePage = lazy(() => import("@/pages/terms-of-service"));
@@ -86,6 +88,8 @@ export default function App() {
               <Route path="/invite/:token" element={<InvitePage />} />
               <Route path="/sign-in/*" element={<SignInPage />} />
               <Route path="/sign-up/*" element={<SignUpPage />} />
+              <Route path="/forgot-password/*" element={<ForgotPasswordPage />} />
+              <Route path="/reset-password/*" element={<ResetPasswordPage />} />
 
               <Route
                 element={
