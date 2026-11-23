@@ -5,7 +5,7 @@ import { logger } from "./config/logger.js";
 import { APP_NAME } from "./shared/index.js";
 
 import app from "./app.js";
-import { connectDatabase, disconnectDatabase } from "./database/index.js";
+import { checkDatabase, closeDatabase } from "./db/client.js";
 import { warmRedis } from "./config/redis.js";
 import { captureException, flushErrorTracking } from "./config/error-tracking.js";
 import { prewarmSpeech } from "./domains/voice/tts.js";
@@ -14,7 +14,9 @@ export default app;
 
 async function startLocalServer() {
   validateEnv();
-  await connectDatabase();
+  if (!(await checkDatabase())) {
+    throw new Error("Postgres connection check failed");
+  }
   logger.info("Database connected successfully");
 
   // Fire-and-forget so a slow/unreachable Redis never delays startup.
@@ -35,7 +37,7 @@ async function startLocalServer() {
     logger.info({ signal }, "Shutting down gracefully");
     server.close(async () => {
       try {
-        await disconnectDatabase();
+        await closeDatabase();
         logger.info("Database connection closed");
       } catch (error) {
         logger.error({ error }, "Error closing database connection");

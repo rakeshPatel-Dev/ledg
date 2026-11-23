@@ -7,7 +7,7 @@ import { GoogleIcon } from "@/components/common/google-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
-import { authClient } from "@/lib/auth-client";
+import { authRedirectUrl, supabase } from "@/lib/auth-client";
 import { getAuthEmail, getAuthRedirect } from "@/lib/auth-redirect";
 import { useAuth } from "@/lib/auth-provider";
 
@@ -29,12 +29,15 @@ export default function SignInPage() {
     setLoading(true);
     setError("");
     try {
-      const { error: signInError } = await authClient.signIn.email({
+      const { error: signInError } = await supabase.auth.signInWithPassword({
         email,
         password,
       });
       if (signInError) {
-        if (signInError.status === 403 && signInError.message?.includes("verify")) {
+        if (
+          signInError.code === "email_not_confirmed" ||
+          signInError.message?.toLowerCase().includes("confirm")
+        ) {
           setShowVerificationModal(true);
           return;
         }
@@ -53,9 +56,10 @@ export default function SignInPage() {
   const handleResendVerification = async () => {
     setResendLoading(true);
     try {
-      await authClient.sendVerificationEmail({
+      await supabase.auth.resend({
+        type: "signup",
         email,
-        callbackURL: window.location.origin + redirectTo,
+        options: { emailRedirectTo: authRedirectUrl(redirectTo) },
       });
       setShowVerificationModal(false);
     } catch {
@@ -69,16 +73,17 @@ export default function SignInPage() {
     setGoogleLoading(true);
     setError("");
     try {
-      const { error: socialError } = await authClient.signIn.social({
+      const { error: socialError } = await supabase.auth.signInWithOAuth({
         provider: "google",
-        callbackURL: window.location.origin + redirectTo,
+        options: { redirectTo: authRedirectUrl(redirectTo) },
       });
       if (socialError) {
         setError(socialError.message ?? "Google sign-in failed");
+        setGoogleLoading(false);
       }
+      // On success the browser is redirected to the provider.
     } catch {
       setError("Google sign-in failed. Please try again.");
-    } finally {
       setGoogleLoading(false);
     }
   };
@@ -130,12 +135,21 @@ export default function SignInPage() {
           </div>
 
           <div className="space-y-1.5">
-            <label
-              htmlFor="password"
-              className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-            >
-              Password
-            </label>
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="password"
+                className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+              >
+                Password
+              </label>
+              <Link
+                to="/forgot-password"
+                state={{ email }}
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                Forgot password?
+              </Link>
+            </div>
             <PasswordInput
               id="password"
               required

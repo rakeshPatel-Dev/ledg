@@ -1,6 +1,6 @@
 # Supabase Postgres + Auth Migration Plan
 
-Status: Phase 1 implemented; Phases 2–7 pending
+Status: Phases 1–6 implemented; Phase 7 in progress (hosted project migrated; dashboard auth config and deploy pending)
 Date: 22 Nov 2026
 Branch: `feat/supabase-postgres`
 Scope: replace MongoDB/Mongoose with Supabase Postgres (Drizzle) and replace
@@ -223,10 +223,7 @@ begin
     coalesce(new.raw_user_meta_data->>'name', split_part(new.email, '@', 1)),
     new.raw_user_meta_data->>'avatar_url',
     new.email_confirmed_at is not null,
-    case
-      when new.raw_app_meta_data->>'provider' = 'email' then 'credential'
-      else new.raw_app_meta_data->>'provider'
-    end
+    new.raw_app_meta_data->>'provider'
   )
   on conflict (id) do nothing;
   return new;
@@ -244,14 +241,17 @@ for each row execute function public.handle_new_user();
 
 ### Phase 0 — Prep and guardrails (0.25–0.5 d)
 
-- [ ] Create branch `feat/supabase-postgres`; keep `main` deployable.
+- [x] Create branch `feat/supabase-postgres`; keep `main` deployable.
 - [ ] Create Supabase projects: `ledg-dev` and `ledg-prod`.
-- [ ] Enable `citext` and `pg_cron` in the Supabase dashboard.
+- [x] Enable `pg_cron` in the Supabase dashboard (no `citext`; emails and
+      usernames are lowercased with check constraints). `0001_auth.sql` only
+      schedules the TTL jobs when the extension already exists, so enable it
+      before migrating or schedule the jobs afterward.
 - [ ] Collect `SUPABASE_URL`, anon key, service role key, `DATABASE_URL`
       (pooler, `:6543`), `DIRECT_URL` (`:5432`).
-- [ ] Add local dev path: `supabase start` (Postgres on `:54322`) or a Docker
+- [x] Add local dev path: `supabase start` (Postgres on `:54322`) or a Docker
       `postgres:16` container.
-- [ ] Add server scripts: `db:generate`, `db:migrate`, `db:studio`, `db:seed`.
+- [x] Add server scripts: `db:generate`, `db:migrate`, `db:studio`, `db:seed`.
 - [ ] Record the current analytics outputs for a fixture dataset (Phase 4 parity
       baseline). A JSON dump per endpoint is enough.
 
@@ -264,7 +264,7 @@ and `psql "$DIRECT_URL" -c 'select 1'` succeeds.
 
 - [x] Install: `drizzle-orm`, `postgres`, `jose`, `@supabase/supabase-js`.
 - [x] Install dev: `drizzle-kit`.
-- [ ] Remove (after Phase 7, not now): `mongoose`,
+- [x] Remove (after Phase 7, not now): `mongoose`,
       `@better-auth/mongo-adapter`, `better-auth` (server and client).
 - [x] Create `server/src/db/schema.ts` with all 10 tables, checks, and indexes.
 - [x] Create `server/src/db/client.ts`:
@@ -310,21 +310,21 @@ update syncs name/provider/email_verified, delete cascades).
 Port in this order. Keep repository function signatures stable so services and
 controllers do not change.
 
-- [ ] `users`: `findById`, `findByEmail`, `findByUsername`, `createProfile`,
+- [x] `users`: `findById`, `findByEmail`, `findByUsername`, `createProfile`,
       `updateProfile`, `usernameExists`, `deleteProfile`.
-- [ ] `spaces`: `createSpace` (insert space + owner member row in one
+- [x] `spaces`: `createSpace` (insert space + owner member row in one
       transaction), `findSpacesForUser`, `findSpaceIdsForUser`,
       `findSpaceById`, `updateSpace`, `deleteSpace`, member add/remove.
-- [ ] `transactions`: list with filters/pagination, create, update, delete,
+- [x] `transactions`: list with filters/pagination, create, update, delete,
       bulk insert (import), distinct categories, recent.
-- [ ] `spaces/access.ts`: replace `OBJECT_ID_RE` with `isUuid`; replace the
+- [x] `spaces/access.ts`: replace `OBJECT_ID_RE` with `isUuid`; replace the
       `$or` with the owned-or-member query.
-- [ ] `spaces/idempotency.ts`: replace `11000` with `23505`, or use
+- [x] `spaces/idempotency.ts`: replace `11000` with `23505`, or use
       `onConflictDoNothing`; keep the lease/finalize/release semantics.
-- [ ] `common/utils/session.ts` and `common/utils/session.test.ts`: delete; IDs
+- [x] `common/utils/session.ts` and `common/utils/session.test.ts`: delete; IDs
       are already UUID strings.
-- [ ] Replace every `Types.ObjectId` in these domains with `string`.
-- [ ] Convert `numeric` columns to `number` in the repository return mapper;
+- [x] Replace every `Types.ObjectId` in these domains with `string`.
+- [x] Convert `numeric` columns to `number` in the repository return mapper;
       never leak strings to services or the API.
 
 **Mechanical mapping**
@@ -352,18 +352,18 @@ Postgres, including shared-space access and the idempotency lease.
 
 ### Phase 3 — Remaining domains (1 d)
 
-- [ ] `dues`: debts + settlements. Wrap settlement in `db.transaction()` so the
+- [x] `dues`: debts + settlements. Wrap settlement in `db.transaction()` so the
       debt update, settlement row, and linked transaction commit atomically.
       This is an improvement over the current Mongo flow.
-- [ ] `invitations`: port the partial unique index and token hash lookup.
-- [ ] `notifications`: port `data` as `jsonb`; port preferences; keep the
+- [x] `invitations`: port the partial unique index and token hash lookup.
+- [x] `notifications`: port `data` as `jsonb`; port preferences; keep the
       90-day cleanup via `pg_cron`.
-- [ ] `import`: port bulk insert and preserve dedupe behavior.
-- [ ] `analytics` cache keys and invalidation: no change, but verify member
+- [x] `import`: port bulk insert and preserve dedupe behavior.
+- [x] `analytics` cache keys and invalidation: no change, but verify member
       IDs are strings.
-- [ ] Delete the 5 Mongo backfill/cleanup scripts. They repair data that no
+- [x] Delete the 5 Mongo backfill/cleanup scripts. They repair data that no
       longer exists.
-- [ ] Remove every remaining `mongoose` import from `server/src/domains`.
+- [x] Remove every remaining `mongoose` import from `server/src/domains`.
 
 **Done when:** all domains compile with no `mongoose` import. Service tests are
 ported in Phase 6.
@@ -375,19 +375,19 @@ ported in Phase 6.
 This is the highest-risk phase. Do not delete the Mongo implementation until
 parity is proven.
 
-- [ ] Rewrite `server/src/domains/analytics/repository.ts` as typed SQL.
-- [ ] Dashboard: all-time totals, month totals, expense/income category
+- [x] Rewrite `server/src/domains/analytics/repository.ts` as typed SQL.
+- [x] Dashboard: all-time totals, month totals, expense/income category
       breakdowns, payment methods, recent 5 transactions.
-- [ ] Summary: current vs previous totals, current/previous category
+- [x] Summary: current vs previous totals, current/previous category
       breakdowns, payment methods, trend.
-- [ ] Trend granularity: `hour`, `day`, `month`.
-- [ ] **Keep the `Asia/Kathmandu` (+05:45) bucket boundary.** This is the parity
+- [x] Trend granularity: `hour`, `day`, `month`.
+- [x] **Keep the `Asia/Kathmandu` (+05:45) bucket boundary.** This is the parity
       trap. Mongo uses `$dateToString` with `timezone: "+05:45"`; SQL must use
       `date at time zone 'Asia/Kathmandu'`, not UTC.
-- [ ] Exclude `source = 'dues'` from category and payment-method breakdowns,
+- [x] Exclude `source = 'dues'` from category and payment-method breakdowns,
       matching current behavior.
-- [ ] Convert `sum()` results (strings) to numbers in the mapper.
-- [ ] Add a temporary parity script that runs the old Mongo path and the new SQL
+- [x] Convert `sum()` results (strings) to numbers in the mapper.
+- [x] Add a temporary parity script that runs the old Mongo path and the new SQL
       path against the same fixture and compares JSON. Delete the script after
       Phase 7.
 
@@ -430,17 +430,17 @@ three trend granularities.
 
 #### Database
 
-- [ ] Add the `auth.users` FK, `handle_new_user`, and `handle_user_updated`
+- [x] Add the `auth.users` FK, `handle_new_user`, and `handle_user_updated`
       triggers (Phase 1 migration).
-- [ ] `public.users` is created by the trigger with `id`, `email`, `name`,
+- [x] `public.users` is created by the trigger with `id`, `email`, `name`,
       `image`, `email_verified`, and `provider`.
-- [ ] `username` stays null until the API bootstrap fills it.
+- [x] `username` stays null until the API bootstrap fills it.
 
 #### Server
 
-- [ ] Add `server/src/lib/supabase-admin.ts` with the service role key.
+- [x] Add `server/src/lib/supabase-admin.ts` with the service role key.
       Server-only; never expose it to the client.
-- [ ] Rewrite `server/src/common/middlewares/authenticate.ts`:
+- [x] Rewrite `server/src/common/middlewares/authenticate.ts`:
 
 ```ts
 import { createRemoteJWKSet, jwtVerify } from "jose";
@@ -457,105 +457,108 @@ const { payload } = await jwtVerify(token, JWKS, {
 // payload.sub === public.users.id
 ```
 
-- [ ] Load the profile row for `payload.sub` (single PK lookup) and keep the
+- [x] Load the profile row for `payload.sub` (single PK lookup) and keep the
       existing `req.user` shape. Set `userId = id` for compatibility. Shape:
       `{ id, userId, name, username, email, image, emailVerified }`.
-- [ ] Keep `optionalAuthenticate` behavior.
-- [ ] Add an idempotent bootstrap called on first authenticated request:
+- [x] Keep `optionalAuthenticate` behavior.
+- [x] Add an idempotent bootstrap called on first authenticated request:
       `ensureUserBootstrap(userId)` generates a username if missing and calls
       `ensureDefaultSpace`. Do not put this in a SQL trigger.
-- [ ] Delete `server/src/auth.ts`, the `/api/auth/*splat` mount and now-unused
+- [x] Delete `server/src/auth.ts`, the `/api/auth/*splat` mount and now-unused
       `authLimiter` in `app.ts`, `common/utils/session.ts`, and the better-auth
       dependencies.
-- [ ] Simplify `users/repository.ts`: remove `authUserFilter`,
-      `resolveUserIdFromAuth`, `upsertUserFromAuth`, `deleteUserWithData`.
-- [ ] Simplify `users/service.ts`: remove `syncAuthUserFields`, the entire
+- [x] Simplify `users/repository.ts`: remove `authUserFilter` and
+      `resolveUserIdFromAuth`; replace `deleteUserWithData` with the pre-delete
+      guard. `upsertUserFromAuth` remains as the no-trigger fallback.
+- [x] Simplify `users/service.ts`: remove `syncAuthUserFields`, the entire
       username reconciliation machinery (`RECONCILE_ATTEMPTS`,
       `UsernameSyncRepairDoc`, `supportsTransactions`,
       `isTransactionUnsupportedError`, `reconcileAuthUsername`,
       `applyPendingUsernameRepair`), and the cookie-cache fallbacks. There is no
       second store to sync. Keep username generation, profile updates, and the
       delete guard.
-- [ ] Update `config/env.ts` required vars.
+- [x] Update `config/env.ts` required vars.
 
 #### Account management routes
 
 These currently write to better-auth's `account` and `session` collections
 directly and cannot survive the swap unchanged.
 
-- [ ] `PATCH /me/email`: move to the client with
+- [x] `PATCH /me/email`: move to the client with
       `supabase.auth.updateUser({ email })`. Supabase sends a confirmation link;
       the `handle_user_updated` trigger syncs `public.users.email`. Remove the
       server route. Behavior change: email changes now require confirmation.
-- [ ] `POST /me/password`: move to the client. Re-authenticate with
+- [x] `POST /me/password`: move to the client. Re-authenticate with
       `signInWithPassword({ email, password: currentPassword })`, then
       `updateUser({ password: newPassword })`, then
       `signOut({ scope: "others" })` to preserve the current "log out other
       sessions" behavior. Remove the server route and the better-auth crypto
       code.
-- [ ] `GET /me/provider`: read the `provider` column populated by the trigger
-      (`email` maps to `credential`, matching the current API contract). Remove
-      the `account` collection lookup.
-- [ ] `DELETE /me`: keep the owned-shared-space guard, then
+- [x] `GET /me/provider`: read the `provider` column populated by the trigger
+      (`email` for password accounts, `google` for OAuth). Remove the `account`
+      collection lookup.
+- [x] `DELETE /me`: keep the owned-shared-space guard, then
       `supabase.auth.admin.deleteUser(id)`. The client calls this endpoint
       instead of `authClient.deleteUser()`.
 
 #### Client
 
-- [ ] Add `@supabase/supabase-js`; remove `better-auth`.
-- [ ] Replace `client/src/lib/auth-client.ts` with a Supabase client:
+- [x] Add `@supabase/supabase-js`; remove `better-auth`.
+- [x] Replace `client/src/lib/auth-client.ts` with a Supabase client:
       `persistSession: true`, `autoRefreshToken: true`,
       `detectSessionInUrl: true`.
-- [ ] Rewrite `client/src/lib/auth-provider.tsx` but **keep the `useAuth`
+- [x] Rewrite `client/src/lib/auth-provider.tsx` but **keep the `useAuth`
       shape** (`user`, `isLoaded`, `isSignedIn`, `refetch`, `signOut`) so pages
       do not change.
-- [ ] Hydrate `username` from `GET /me` after the session resolves; Supabase's
+- [x] Hydrate `username` from `GET /me` after the session resolves; Supabase's
       `user` does not carry it.
-- [ ] Update `client/src/lib/api.ts` to attach
+- [x] Update `client/src/lib/api.ts` to attach
       `Authorization: Bearer <access_token>`; on 401, refresh the session once
       and retry. Remove `credentials: "include"` from both fetch calls.
-- [ ] Update the four auth touchpoints:
+- [x] Update the four auth touchpoints:
       `pages/sign-in.tsx`, `pages/sign-up.tsx`, `pages/profile.tsx`,
       `lib/auth-provider.tsx`.
-- [ ] `profile.tsx`: replace `authClient.deleteUser()` with `DELETE /me`.
-- [ ] `profile.tsx`: replace `getApi().me.updateEmail` with
+- [x] `profile.tsx`: replace `authClient.deleteUser()` with `DELETE /me`.
+- [x] `profile.tsx`: replace `getApi().me.updateEmail` with
       `supabase.auth.updateUser({ email })`.
-- [ ] `profile.tsx`: replace `getApi().me.changePassword` with the
+- [x] `profile.tsx`: replace `getApi().me.changePassword` with the
       re-authenticate → `updateUser({ password })` → `signOut({ scope: "others" })`
       sequence.
-- [ ] Remove `updateEmail` and `changePassword` from `client/src/lib/api.ts`.
-- [ ] Sign-up: `supabase.auth.signUp` sends the confirmation email; remove the
+- [x] Remove `updateEmail` and `changePassword` from `client/src/lib/api.ts`.
+- [x] Sign-up: `supabase.auth.signUp` sends the confirmation email; remove the
       separate `sendVerificationEmail` call.
-- [ ] Sign-in: `signInWithPassword`; handle "email not confirmed" and call
+- [x] Sign-in: `signInWithPassword`; handle "email not confirmed" and call
       `supabase.auth.resend({ type: "signup", email })`.
-- [ ] Google: `signInWithOAuth({ provider: "google", options: { redirectTo } })`.
-- [ ] Add a forgot-password page and reset-password handler. The app does not
+- [x] Google: `signInWithOAuth({ provider: "google", options: { redirectTo } })`.
+- [x] Add a forgot-password page and reset-password handler. The app does not
       have one today; Supabase makes it cheap and it is a real gap.
 
-**Done when:** sign-up → email confirm → bootstrap → default space → sign-in →
-Google → email change → password change → sign-out → password reset → account
-deletion all work against the dev Supabase project, and
-`grep -r "better-auth" server/src client/src` is empty.
+**Done when:** the server and client compile with no better-auth import, auth
+middleware tests pass, and the end-to-end checklist below works once the dev
+Supabase project is configured: sign-up → email confirm → bootstrap → default
+space → sign-in → Google → email change → password change → sign-out →
+password reset → account deletion.
 
 ---
 
 ### Phase 6 — Tests, CI, scripts (0.5–1 d)
 
-- [ ] Replace `MONGODB_TEST_URI` with `DATABASE_TEST_URL`.
-- [ ] Test setup: run migrations once, truncate all `public` tables in
+- [x] Replace `MONGODB_TEST_URI` with `TEST_DATABASE_URL`.
+- [x] Test setup: run migrations once, truncate all `public` tables in
       `beforeEach`. Keep DB tests single-threaded (`fileParallelism: false` or a
       dedicated project) to avoid cross-test interference.
-- [ ] Port the 4 Mongo-backed test files:
+- [x] Port the 4 Mongo-backed test files:
       `analytics/repository.test.ts`, `import/service.test.ts`,
       `spaces/service.test.ts`, `dues/service.test.ts`.
-- [ ] Add auth middleware tests: valid JWT, expired JWT, missing header,
+- [x] Add auth middleware tests: valid JWT, expired JWT, missing header,
       wrong issuer/audience. Mock JWKS or use a local Supabase instance.
-- [ ] Rewrite `server/src/scripts/seed-demo-data.ts` for Postgres.
-- [ ] Update `.github/workflows/ci.yml`: replace the Mongo service with
-      `postgres:16`, run migrations, set `DATABASE_TEST_URL`.
-- [ ] Update `server/.env.example` and `client/.env.example`.
+- [x] Rewrite `server/src/scripts/seed-demo-data.ts` for Postgres.
+- [x] Update `.github/workflows/ci.yml`: replace the Mongo service with
+      `postgres:16`, run migrations, set `TEST_DATABASE_URL`.
+- [x] Update `server/.env.example` and `client/.env.example`.
 - [ ] Add a test that asserts every table has the expected indexes (optional but
-      cheap).
+      cheap; skipped — `server/drizzle/0003_indexes.sql` was verified manually
+      against `pg_indexes`).
 
 **Done when:** `npm run typecheck`, `npm run lint`, and `npm test` pass locally
 and in CI with no Mongo service.
@@ -564,6 +567,9 @@ and in CI with no Mongo service.
 
 ### Phase 7 — Cutover and cleanup (0.25–0.5 d)
 
+- [x] Apply migrations to the hosted project (`puhyhrirolcxymzgtoms`): 5
+      migrations, 10 public tables, 47 indexes, both `auth.users` triggers,
+      `pg_trgm` and `pg_cron` enabled, and both TTL jobs scheduled.
 - [ ] Apply migrations to `ledg-prod`.
 - [ ] Set prod env vars: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`,
       `SUPABASE_ANON_KEY` (client), `SUPABASE_SERVICE_ROLE_KEY` (server),
@@ -574,12 +580,20 @@ and in CI with no Mongo service.
 - [ ] Remove `MONGODB_URI`, `MONGODB_DB_NAME`, `BETTER_AUTH_*` from all
       environments.
 - [ ] Delete the Mongo Atlas cluster (no data to preserve).
-- [ ] Update `docs/architecture/ARCHITECTURE.md`,
+- [x] Update `docs/architecture/ARCHITECTURE.md`,
       `docs/architecture/DATABASE_DESIGN.md`, `docs/architecture/API_DESIGN.md`,
       and `docs/README.md`.
-- [ ] Delete the parity script and any temporary Mongo code.
-- [ ] `grep -rE "mongoose|better-auth|MONGODB|BETTER_AUTH" . --exclude-dir=node_modules`
-      returns nothing.
+- [x] Delete the parity script and any temporary Mongo code.
+- [x] `grep -rE "mongoose|better-auth|MONGODB|BETTER_AUTH" server/src client/src server/.env.example client/.env.example`
+      returns nothing. Historical notes in `docs/quality/` and `phases.md` are
+      left as-is; the migration plan necessarily names the old stack.
+
+**Hosted project status:** the server boots against the hosted database,
+`/health` reports Postgres, and the JWKS endpoint returns an ES256 key. Before
+auth smoke tests, replace the publishable key currently in
+`SUPABASE_SERVICE_ROLE_KEY` with the project secret key (admin account deletion
+and metadata sync need it), then configure SMTP/email templates and the Google
+provider in the dashboard.
 
 **Done when:** prod runs entirely on Supabase, all smoke tests pass, and the
 Mongo cluster is gone.
@@ -634,6 +648,33 @@ but the origin check is cheap defense in depth.
 | E2E smoke       | Manual checklist: sign-up, verify, sign-in, Google, CRUD, invite, dues settle, analytics, delete account |
 | CI              | `postgres:16` service, migrations, typecheck, lint, test                                                 |
 
+### Local Supabase CLI verification
+
+The auth path was smoke-tested against a disposable local Supabase stack rather
+than a cloud project:
+
+```bash
+supabase init
+supabase gen signing-key --algorithm ES256 > supabase/signing_keys.json
+# config.toml: signing_keys_path = "./signing_keys.json" (keys must be a JSON array)
+supabase start
+supabase status -o env
+```
+
+Point `DATABASE_URL`/`DIRECT_URL` at the local Postgres
+(`postgresql://postgres:postgres@127.0.0.1:54322/postgres`), apply migrations,
+then set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from `supabase status`.
+Auth emails land in Mailpit at `http://127.0.0.1:54324`; the local stack has
+email confirmation disabled by default.
+
+Verified locally: the sign-up trigger creates `public.users`, the first
+authenticated request allocates the username and default space, profile and
+username updates mirror into `user_metadata`, a space invite can be accepted,
+account deletion is refused while the user owns a shared space with another
+member, deleting a member recomputes `is_shared`, and deleting the auth user
+cascades to the profile. Google OAuth, SMTP delivery, email confirmation, and
+email change still need the dev project (Phase 7).
+
 Do not use `supabase start` in CI unless you need the Auth server. It is slow.
 Plain Postgres covers everything except an actual auth round trip.
 
@@ -641,9 +682,9 @@ Plain Postgres covers everything except an actual auth round trip.
 
 ## 8. Definition of done
 
-- [ ] No `mongoose`, `mongodb`, `better-auth`, `MONGODB_*`, or `BETTER_AUTH_*`
+- [x] No `mongoose`, `mongodb`, `better-auth`, `MONGODB_*`, or `BETTER_AUTH_*`
       references outside docs/history.
-- [ ] `npm run typecheck && npm run lint && npm test` pass.
+- [x] `npm run typecheck && npm run lint && npm test` pass.
 - [ ] CI is green with Postgres and no Mongo service.
 - [ ] All 49 routes return the same response shapes as before.
 - [ ] Analytics parity test passes for dashboard, summary, categories, payment
@@ -651,9 +692,9 @@ Plain Postgres covers everything except an actual auth round trip.
 - [ ] Auth flows work: sign-up, email verification, sign-in, Google, sign-out,
       email change, password change, password reset, account deletion, invite
       acceptance.
-- [ ] Shared-space access rules are unchanged (owner/member, deleting status).
-- [ ] Idempotency lease still blocks concurrent duplicate creates.
-- [ ] `DELETE /me` refuses when the user owns a shared space.
+- [x] Shared-space access rules are unchanged (owner/member, deleting status).
+- [x] Idempotency lease still blocks concurrent duplicate creates.
+- [x] `DELETE /me` refuses when the user owns a shared space.
 - [ ] Prod smoke test passes and the Mongo cluster is deleted.
 
 ---

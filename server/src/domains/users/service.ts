@@ -1,147 +1,50 @@
-import mongoose from "mongoose";
-
-import { connectDatabase } from "../../database/index.js";
 import { logger } from "../../config/logger.js";
-import { ConflictError, BadRequestError } from "../../common/errors/index.js";
+import {
+  BadRequestError,
+  ConflictError,
+  ServiceUnavailableError,
+} from "../../common/errors/index.js";
+import {
+  getSupabaseAdmin,
+  updateSupabaseUserMetadata,
+} from "../../lib/supabase-admin.js";
+import { USERNAME_REGEX, RESERVED_USERNAMES } from "../../shared/index.js";
 import {
   findUserById,
-  resolveUserIdFromAuth,
-  updateUserEmail,
+  prepareUserDeletion,
+  recomputeSharedSpaces,
   updateUserProfile,
   usernameExists,
   writeUniqueUsername,
-  type AuthUser,
   type UpdateUserProfileInput,
 } from "./repository.js";
-import { USERNAME_REGEX, RESERVED_USERNAMES, isUuid } from "../../shared/index.js";
 
-/**
- * Temporary bridge for the better-auth `user` collection. Once Supabase Auth
- * lands (Phase 5) the auth store owns identity and this disappears.
- */
-function authUserFilter(betterAuthId: string): Record<string, unknown> {
-  return /^[0-9a-fA-F]{24}$/.test(betterAuthId)
-    ? { _id: new mongoose.Types.ObjectId(betterAuthId) }
-    : { _id: betterAuthId };
-}
-
-async function updateLegacyAuthUser(
-  authUser: AuthUser,
-  updates: Record<string, unknown>
+/** Best-effort mirror of app-owned fields into Supabase auth metadata. */
+async function syncAuthMetadata(
+  userId: string,
+  data: { name?: string; username?: string }
 ): Promise<void> {
-  // Supabase ids are UUIDs; there is no legacy collection to update.
-  if (isUuid(authUser.id)) return;
+  const metadata: Record<string, string> = {};
+  if (data.name !== undefined) metadata.name = data.name;
+  if (data.username !== undefined) metadata.username = data.username;
+  if (Object.keys(metadata).length === 0) return;
 
   try {
-    await connectDatabase();
-    const db = mongoose.connection.getClient().db(process.env.MONGODB_DB_NAME);
-    await db.collection("user").updateOne(authUserFilter(authUser.id), {
-      $set: updates,
-    });
+    await updateSupabaseUserMetadata(userId, metadata);
   } catch (error) {
-    logger.warn({ error }, "Failed to sync the legacy auth user record");
+    // The Postgres profile is the source of truth. A failed metadata sync must
+    // not fail the request; log it so the drift is visible.
+    logger.warn({ error, userId }, "Failed to sync Supabase auth metadata");
   }
 }
 
-export async function changeEmail(
-  authUser: AuthUser,
-  email: string
-): Promise<{ email: string }> {
-  await connectDatabase();
-
-  const normalized = email.trim().toLowerCase();
-  const userId = await resolveUserIdFromAuth(authUser);
-
-  const authUsers = mongoose.connection
-    .getClient()
-    .db(process.env.MONGODB_DB_NAME)
-    .collection("user");
-
-  const existing = await authUsers.findOne({ email: normalized });
-  if (existing) {
-    const existingId = String(existing._id);
-    if (existingId !== authUser.id) {
-      throw new ConflictError("That email is already in use");
-    }
-    return { email: normalized };
-  }
-
-  await authUsers.updateOne(authUserFilter(authUser.id), {
-    $set: { email: normalized, emailVerified: false },
-  });
-  await updateUserEmail(userId, normalized);
-
-  return { email: normalized };
-}
-
-export async function changePassword(
-  authUser: AuthUser,
-  currentPassword: string,
-  newPassword: string
-): Promise<{ success: true }> {
-  await connectDatabase();
-
-  const db = mongoose.connection.getClient().db(process.env.MONGODB_DB_NAME);
-  const accounts = db.collection("account");
-  const sessions = db.collection("session");
-
-  // Find the credential account for this user
-  const account = await accounts.findOne({
-    userId: new mongoose.Types.ObjectId(authUser.id),
-    providerId: "credential",
-  });
-
-  if (!account || !account.password) {
-    throw new BadRequestError("No password set for this account");
-  }
-
-  // Verify current password
-  const { verifyPassword } = await import("better-auth/crypto");
-  const valid = await verifyPassword({
-    password: currentPassword,
-    hash: account.password,
-  });
-
-  if (!valid) {
-    throw new BadRequestError("Current password is incorrect");
-  }
-
-  // Hash new password and update
-  const { hashPassword } = await import("better-auth/crypto");
-  const newHash = await hashPassword(newPassword);
-
-  await accounts.updateOne({ _id: account._id }, { $set: { password: newHash } });
-
-  // Invalidate all sessions except current
-  await sessions.deleteMany({
-    userId: new mongoose.Types.ObjectId(authUser.id),
-  });
-
-  return { success: true };
-}
-
-export async function getAuthProvider(authUser: AuthUser): Promise<{ provider: string }> {
-  await connectDatabase();
-
-  const db = mongoose.connection.getClient().db(process.env.MONGODB_DB_NAME);
-  const accounts = db.collection("account");
-
-  const account = await accounts
-    .findOne({ userId: new mongoose.Types.ObjectId(authUser.id) })
-    .catch(() => null);
-
-  return { provider: account?.providerId ?? "unknown" };
-}
-
-export async function getProfile(authUser: AuthUser) {
-  const userId = await resolveUserIdFromAuth(authUser);
+export async function getProfile(userId: string) {
   const user = await findUserById(userId);
-
   if (!user) throw new BadRequestError("User not found");
 
   let username = user.username;
   if (!username) {
-    const emailPrefix = user.email.split("@")[0] || user.name || authUser.name || "user";
+    const emailPrefix = user.email.split("@")[0] || user.name || "user";
     username = await writeUniqueUsername(user.id, emailPrefix);
   }
 
@@ -157,8 +60,14 @@ export async function getProfile(authUser: AuthUser) {
   };
 }
 
+export async function getAuthProvider(userId: string): Promise<{ provider: string }> {
+  const user = await findUserById(userId);
+  if (!user) throw new BadRequestError("User not found");
+  return { provider: user.provider ?? "unknown" };
+}
+
 export async function checkUsernameAvailable(
-  authUser: AuthUser,
+  userId: string | undefined,
   username: string
 ): Promise<{ available: boolean; reason?: string }> {
   const normalized = username.trim().toLowerCase();
@@ -173,9 +82,7 @@ export async function checkUsernameAvailable(
     return { available: false, reason: "Username is reserved" };
   }
 
-  const userId = await resolveUserIdFromAuth(authUser).catch(() => null);
-  const taken = await usernameExists(normalized, userId ?? undefined);
-
+  const taken = await usernameExists(normalized, userId);
   if (taken) {
     return { available: false, reason: "Username is already taken" };
   }
@@ -184,10 +91,9 @@ export async function checkUsernameAvailable(
 }
 
 export async function updateUsername(
-  authUser: AuthUser,
+  userId: string,
   username: string
 ): Promise<{ username: string }> {
-  const userId = await resolveUserIdFromAuth(authUser);
   const normalized = username.trim().toLowerCase();
 
   if (!USERNAME_REGEX.test(normalized)) {
@@ -196,22 +102,19 @@ export async function updateUsername(
   if (RESERVED_USERNAMES.has(normalized)) {
     throw new BadRequestError("Username is reserved");
   }
-
   if (await usernameExists(normalized, userId)) {
     throw new ConflictError("Username is already taken");
   }
 
   await updateUserProfile(userId, { username: normalized });
-  await updateLegacyAuthUser(authUser, { username: normalized });
-
+  await syncAuthMetadata(userId, { username: normalized });
   return { username: normalized };
 }
 
 export async function updateProfile(
-  authUser: AuthUser,
+  userId: string,
   data: { name?: string; username?: string }
 ): Promise<{ name: string; username: string | null }> {
-  const userId = await resolveUserIdFromAuth(authUser);
   const updates: UpdateUserProfileInput = {};
 
   if (data.name !== undefined) {
@@ -242,15 +145,31 @@ export async function updateProfile(
   const updated = await updateUserProfile(userId, updates);
   if (!updated) throw new BadRequestError("User not found");
 
-  if (updates.name) {
-    await updateLegacyAuthUser(authUser, { name: updates.name });
-  }
-  if (updates.username) {
-    await updateLegacyAuthUser(authUser, { username: updates.username });
-  }
+  await syncAuthMetadata(userId, {
+    name: updates.name,
+    username: updates.username,
+  });
 
   return {
     name: updated.name,
     username: updated.username,
   };
+}
+
+/**
+ * Deletes the Supabase auth user. The `public.users` row follows through the
+ * `on delete cascade` FK, which cascades owned spaces and memberships.
+ */
+export async function deleteAccount(userId: string): Promise<void> {
+  const affectedSpaceIds = await prepareUserDeletion(userId);
+
+  const { error } = await getSupabaseAdmin().auth.admin.deleteUser(userId);
+  if (error) {
+    logger.error({ error, userId }, "Failed to delete Supabase auth user");
+    throw new ServiceUnavailableError(
+      "Could not delete your account right now. Please try again."
+    );
+  }
+
+  await recomputeSharedSpaces(affectedSpaceIds);
 }

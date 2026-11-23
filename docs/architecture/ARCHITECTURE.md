@@ -2,7 +2,7 @@
 
 ## Overview
 
-Personal Expense Tracker is a full-stack MERN application designed around simplicity, maintainability, and future extensibility.
+Ledg is a full-stack React + Express application backed by Supabase Postgres and Supabase Auth. It is designed around simplicity, maintainability, and future extensibility.
 
 The MVP focuses on fast transaction management for a single user while keeping the architecture flexible enough to support AI-powered insights, voice commands, offline synchronization, and shared expense spaces in future releases.
 
@@ -50,45 +50,47 @@ The MVP focuses on fast transaction management for a single user while keeping t
 - Node.js
 - Express
 - TypeScript
-- MongoDB
-- Mongoose
+- Supabase Postgres
+- Drizzle ORM (`postgres.js`)
 - Zod
 - Pino Logger
 - Helmet
 - CORS
-- Compression
 - Rate Limiter
 
 ---
 
 ## Authentication
 
-Clerk
+Supabase Auth.
 
-Reason:
+- Email/password with email confirmation
+- Google OAuth
+- Password reset through Supabase email templates
+- Short-lived access tokens refreshed by `supabase-js`
 
-- Google Login
-- Email Login
-- Session Management
-- MFA
-- Password Reset
-- Reduced maintenance
-
-Backend verifies Clerk JWT.
+The client sends `Authorization: Bearer <access_token>`. The API verifies the
+JWT against the project JWKS (`jose`) and mirrors the Supabase user into
+`public.users`. The service role key is server-only.
 
 ---
 
 ## Database
 
-MongoDB Atlas
+Supabase Postgres (Postgres 16).
 
-Collections
+Tables
 
 - Users
 - Spaces
-- Accounts
-- Categories
+- Space members
 - Transactions
+- Debts and settlements
+- Invitations
+- Notifications and preferences
+- Idempotency keys
+
+See `DATABASE_DESIGN.md` for columns, cascades, and indexes.
 
 ---
 
@@ -238,19 +240,19 @@ Client
 
 ↓
 
-Clerk Authentication
+Supabase Auth (email/password or Google)
 
 ↓
 
-JWT
+Access token (JWT)
 
 ↓
 
-Express Middleware
+Express auth middleware (JWKS verification + profile bootstrap)
 
 ↓
 
-Protected Route
+Protected route
 
 ↓
 
@@ -262,7 +264,7 @@ Service
 
 ↓
 
-MongoDB
+Postgres (Drizzle)
 
 ---
 
@@ -296,7 +298,7 @@ Railway / Render
 
 Database
 
-MongoDB Atlas
+Supabase Postgres
 
 Storage (Future)
 

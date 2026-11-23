@@ -2,9 +2,11 @@
 
 ## Authentication
 
-Clerk manages authentication.
+Supabase Auth manages authentication.
 
-Backend verifies JWT on every protected request.
+The client sends a short-lived access token as `Authorization: Bearer`. The
+backend verifies the JWT signature against the project JWKS, checks the issuer
+and `authenticated` audience, and bootstraps the profile on first use.
 
 ---
 
@@ -28,9 +30,10 @@ Never rely solely on frontend validation.
 
 # Passwords
 
-Managed by Clerk.
+Managed by Supabase Auth.
 
-Never stored in our database.
+Never stored in our database. Password changes and resets happen through
+Supabase; the API never receives a plaintext password.
 
 ---
 
@@ -88,11 +91,13 @@ Sensitive personal information
 
 ---
 
-# MongoDB
+# Postgres
 
-Parameterized queries only.
+Parameterized queries only. Drizzle parameterizes values; never interpolate
+user input into `sql` fragments.
 
-No raw query construction from user input.
+The Express API is the only database client. RLS is off, so every query must
+be scoped by the authenticated user or a verified space membership.
 
 ---
 
@@ -124,6 +129,6 @@ Only include fields required for generating summaries or insights.
 
 # Backups
 
-Enable MongoDB Atlas backups.
+Enable Supabase Postgres backups.
 
 Document restore procedures.

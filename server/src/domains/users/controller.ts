@@ -5,38 +5,15 @@ import type { AuthRequest } from "../../common/middlewares/authenticate.js";
 import * as userService from "./service.js";
 import { usernameExists } from "./repository.js";
 import { USERNAME_REGEX, RESERVED_USERNAMES } from "../../shared/index.js";
-import {
-  validateEmailUpdate,
-  validatePasswordChange,
-  validateUsernameUpdate,
-  validateProfileUpdate,
-} from "./validator.js";
-
-export const updateEmail = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const email = validateEmailUpdate(req.body);
-  const user = await userService.changeEmail(req.user!, email);
-
-  res.json({ success: true, data: { user } });
-});
-
-export const changePassword = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const { currentPassword, newPassword } = validatePasswordChange(req.body);
-  const result = await userService.changePassword(
-    req.user!,
-    currentPassword,
-    newPassword
-  );
-
-  res.json({ success: true, data: result });
-});
+import { validateUsernameUpdate, validateProfileUpdate } from "./validator.js";
 
 export const getProvider = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const result = await userService.getAuthProvider(req.user!);
+  const result = await userService.getAuthProvider(req.userId!);
   res.json({ success: true, data: result });
 });
 
 export const getProfile = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const result = await userService.getProfile(req.user!);
+  const result = await userService.getProfile(req.userId!);
   res.json({ success: true, data: result });
 });
 
@@ -80,12 +57,17 @@ export const checkUsernameAvailable = asyncHandler(
 
 export const updateUsername = asyncHandler(async (req: AuthRequest, res: Response) => {
   const { username } = validateUsernameUpdate(req.body);
-  const result = await userService.updateUsername(req.user!, username);
+  const result = await userService.updateUsername(req.userId!, username);
   res.json({ success: true, data: result });
 });
 
 export const updateProfile = asyncHandler(async (req: AuthRequest, res: Response) => {
   const data = validateProfileUpdate(req.body);
-  const result = await userService.updateProfile(req.user!, data);
+  const result = await userService.updateProfile(req.userId!, data);
   res.json({ success: true, data: result });
+});
+
+export const deleteAccount = asyncHandler(async (req: AuthRequest, res: Response) => {
+  await userService.deleteAccount(req.userId!);
+  res.json({ success: true, data: { deleted: true } });
 });

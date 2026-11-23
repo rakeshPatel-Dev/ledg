@@ -29,6 +29,13 @@
       "when": 1795292745602,
       "tag": "0003_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795400000000,
+      "tag": "0004_auth_provider",
+      "breakpoints": true
     }
   ]
 }

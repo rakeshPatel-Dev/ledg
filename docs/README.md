@@ -15,7 +15,7 @@
 2. **Username system** — `plans/USERNAME_SYSTEM_PLAN.md`
 3. **Dues (lend/borrow)** — `plans/DUES_FEATURE_PLAN.md`
 4. **Dues gaps & shared-space deletion** — `plans/DUES_AND_SPACE_DELETE_GAPS_PLAN.md` (proposed)
-5. **Supabase Postgres + Auth migration** — `plans/SUPABASE_POSTGRES_AUTH_MIGRATION_PLAN.md` (proposed)
+5. **Supabase Postgres + Auth migration** — `plans/SUPABASE_POSTGRES_AUTH_MIGRATION_PLAN.md` (Phases 1–6 implemented locally; Phase 7 cutover pending)
 
 ## Future plans
 

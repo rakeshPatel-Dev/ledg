@@ -29,6 +29,8 @@ import type {
   VoiceAudioTurnResult,
 } from "@ledg/shared";
 
+import { supabase } from "./auth-client";
+
 const BASE_URL = import.meta.env.VITE_API_URL ?? "/api/v1";
 
 type TransactionListQuery = Omit<TransactionQuery, "page" | "pageSize"> & {
@@ -118,7 +120,12 @@ export interface AllTransactionsFilter {
 }
 
 export function createApi() {
-  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  /**
+   * Adds the Supabase access token and retries once after a refresh when the
+   * API rejects an expired token. Bodies are JSON strings, so replaying the
+   * request is safe.
+   */
+  async function authorizedFetch(path: string, init?: RequestInit): Promise<Response> {
     const headers = new Headers(init?.headers);
     // Only declare a JSON body when there is one. Setting Content-Type on a
     // GET/DELETE makes it a non-simple CORS request, which forces a preflight
@@ -127,11 +134,27 @@ export function createApi() {
       headers.set("Content-Type", "application/json");
     }
 
-    const response = await fetch(`${BASE_URL}${path}`, {
-      ...init,
-      credentials: "include",
-      headers,
-    });
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.access_token) {
+      headers.set("Authorization", `Bearer ${data.session.access_token}`);
+    }
+
+    const url = `${BASE_URL}${path}`;
+    let response = await fetch(url, { ...init, headers });
+
+    if (response.status === 401 && data.session) {
+      const { data: refreshed, error } = await supabase.auth.refreshSession();
+      if (!error && refreshed.session?.access_token) {
+        headers.set("Authorization", `Bearer ${refreshed.session.access_token}`);
+        response = await fetch(url, { ...init, headers });
+      }
+    }
+
+    return response;
+  }
+
+  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    const response = await authorizedFetch(path, init);
 
     const contentType = response.headers.get("content-type") ?? "";
     const body = contentType.includes("application/json")
@@ -156,16 +179,7 @@ export function createApi() {
    * own reader. Errors still use the API's JSON message when present.
    */
   async function requestAudio(path: string, init?: RequestInit): Promise<Blob> {
-    const headers = new Headers(init?.headers);
-    if (init?.body != null) {
-      headers.set("Content-Type", "application/json");
-    }
-
-    const response = await fetch(`${BASE_URL}${path}`, {
-      ...init,
-      credentials: "include",
-      headers,
-    });
+    const response = await authorizedFetch(path, init);
 
     if (!response.ok) {
       const contentType = response.headers.get("content-type") ?? "";
@@ -453,15 +467,9 @@ export function createApi() {
           method: "PATCH",
           body: JSON.stringify({ username }),
         }),
-      updateEmail: (email: string) =>
-        request<{ email: string }>("/me/email", {
-          method: "PATCH",
-          body: JSON.stringify({ email }),
-        }).then((r) => r.email),
-      changePassword: (currentPassword: string, newPassword: string) =>
-        request<{ success: true }>("/me/password", {
-          method: "POST",
-          body: JSON.stringify({ currentPassword, newPassword }),
+      deleteAccount: () =>
+        request<{ deleted: boolean }>("/me", {
+          method: "DELETE",
         }),
     },
     voice: {

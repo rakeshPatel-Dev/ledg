@@ -23,7 +23,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { PasswordStrength } from "@/components/ui/password-strength";
 import { Sheet } from "@/components/ui/sheet";
 import { useAuth } from "@/lib/auth-provider";
-import { authClient } from "@/lib/auth-client";
+import { supabase } from "@/lib/auth-client";
 import { getApi } from "@/lib/api";
 import { FadeInStagger, FadeInItem } from "@/components/common/page-transition";
 import { useUsernameCheck } from "@/hooks/use-username-check";
@@ -120,8 +120,8 @@ export default function ProfilePage() {
         return;
       }
 
-      // Single write path for name + username: /me/profile synchronizes both
-      // the domain user record and Better Auth on the server.
+      // Name and username are app-owned; the API fans them out to the
+      // denormalized member and transaction snapshots.
       if (nameChanged || usernameChanged) {
         try {
           await getApi().me.updateProfile({
@@ -134,16 +134,20 @@ export default function ProfilePage() {
         }
       }
 
-      if (emailChanged) {
-        try {
-          await getApi().me.updateEmail(trimmedEmail);
-        } catch (err) {
-          toast.error(err instanceof Error ? err.message : "Could not update email");
-          return;
-        }
+      if (nameChanged || usernameChanged) {
+        toast.success("Profile updated successfully");
       }
 
-      toast.success("Profile updated successfully");
+      if (emailChanged) {
+        const { error } = await supabase.auth.updateUser({ email: trimmedEmail });
+        if (error) {
+          toast.error(error.message || "Could not update email");
+          return;
+        }
+        // Supabase sends a confirmation link; the auth trigger updates
+        // public.users.email once the change is confirmed.
+        toast.info("Check your inbox to confirm the new email address");
+      }
     } catch {
       toast.error("Something went wrong. Please try again.");
     } finally {
@@ -160,7 +164,23 @@ export default function ProfilePage() {
     setSavingPassword(true);
     setPasswordError("");
     try {
-      await getApi().me.changePassword(currentPassword, newPassword);
+      if (!user?.email) throw new Error("Your account has no email address");
+
+      // Supabase has no "verify current password" endpoint: re-authenticate,
+      // then set the new password and revoke every other session.
+      const { error: reauthError } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: currentPassword,
+      });
+      if (reauthError) throw new Error("Current password is incorrect");
+
+      const { error: updateError } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+      if (updateError) throw new Error(updateError.message);
+
+      await supabase.auth.signOut({ scope: "others" });
+
       toast.success("Password changed successfully");
       setCurrentPassword("");
       setNewPassword("");
@@ -182,17 +202,16 @@ export default function ProfilePage() {
     setDeletingAccount(true);
     setDeleteError("");
     try {
-      const { error } = await authClient.deleteUser();
-      if (error) {
-        setDeleteError(error.message ?? "Could not delete your account");
-        return;
-      }
+      await getApi().me.deleteAccount();
+      await supabase.auth.signOut();
       await refetch();
       setDeleteSheetOpen(false);
       navigate("/welcome");
       toast.success("Your account has been deleted");
-    } catch {
-      setDeleteError("Something went wrong. Please try again.");
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : "Something went wrong. Please try again."
+      );
     } finally {
       setDeletingAccount(false);
     }
@@ -201,7 +220,9 @@ export default function ProfilePage() {
   const displayName = profileData?.name || user?.name || "User";
 
   const isGoogle = profileData?.provider === "google";
-  const isCredential = profileData?.provider === "credential";
+  // Supabase reports email/password accounts as "email" (better-auth used
+  // "credential").
+  const isCredential = profileData?.provider === "email";
 
   return (
     <div className="mx-auto max-w-md px-1 py-2">
