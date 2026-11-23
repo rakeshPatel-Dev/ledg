@@ -419,11 +419,14 @@ three trend granularities.
 
 #### Supabase project
 
-- [ ] Enable Email provider; require email confirmation.
+- [x] Enable Email provider; require email confirmation.
 - [ ] Configure custom SMTP with Resend; verify the sending domain.
 - [ ] Update email templates (confirm signup, reset password, magic link).
-- [ ] Set Site URL and redirect allow list for dev and prod.
-- [ ] Enable Google provider; reuse the existing OAuth client.
+- [x] Enable Google provider; reuse the existing OAuth client.
+- [ ] Add the client origins to Authentication → URL Configuration → Redirect
+      URLs (`http://localhost:5173/**` for dev and the production origin). Add
+      the Supabase callback URL shown in the Google provider settings to the
+      Google Cloud OAuth client's authorized redirect URIs.
 - [ ] Decide the "Secure email change" setting (confirm from old and new
       address, or new only).
 - [ ] Decide MFA policy (optional; Supabase supports TOTP out of the box).
@@ -589,11 +592,12 @@ and in CI with no Mongo service.
       left as-is; the migration plan necessarily names the old stack.
 
 **Hosted project status:** the server boots against the hosted database,
-`/health` reports Postgres, and the JWKS endpoint returns an ES256 key. Before
-auth smoke tests, replace the publishable key currently in
-`SUPABASE_SERVICE_ROLE_KEY` with the project secret key (admin account deletion
-and metadata sync need it), then configure SMTP/email templates and the Google
-provider in the dashboard.
+`/health` reports Postgres, the JWKS endpoint returns an ES256 key, the Google
+provider is enabled, and the secret key now authenticates admin calls. Before
+auth smoke tests, add the client origins to the redirect allow list, configure
+SMTP/email templates, and put the project's publishable key in the client
+environment (`VITE_SUPABASE_ANON_KEY`); the service key must never reach the
+browser.
 
 **Done when:** prod runs entirely on Supabase, all smoke tests pass, and the
 Mongo cluster is gone.
