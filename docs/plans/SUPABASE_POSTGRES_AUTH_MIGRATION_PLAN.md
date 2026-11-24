@@ -593,11 +593,15 @@ and in CI with no Mongo service.
 
 **Hosted project status:** the server boots against the hosted database,
 `/health` reports Postgres, the JWKS endpoint returns an ES256 key, the Google
-provider is enabled, and the secret key now authenticates admin calls. Before
-auth smoke tests, add the client origins to the redirect allow list, configure
-SMTP/email templates, and put the project's publishable key in the client
-environment (`VITE_SUPABASE_ANON_KEY`); the service key must never reach the
-browser.
+provider is enabled, the secret key authenticates admin calls, and the client
+has the project's publishable key in `client/.env.local`. A browser smoke test
+persisted `sb-puhyhrirolcxymzgtoms-auth-token`, loaded `/api/v1/me/profile`,
+and bootstrapped a username plus default space. The client now fails loudly
+when `VITE_SUPABASE_URL` or `VITE_SUPABASE_ANON_KEY` is missing instead of
+falling back to an invalid key, and Google sign-in from `http://localhost:5173`
+reaches Google's consent screen. Before production auth, add the production
+origins to the redirect allow list and configure SMTP/email templates; the
+service key must never reach the browser.
 
 **Done when:** prod runs entirely on Supabase, all smoke tests pass, and the
 Mongo cluster is gone.
