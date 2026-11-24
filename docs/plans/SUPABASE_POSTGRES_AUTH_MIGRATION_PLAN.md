@@ -599,7 +599,7 @@ persisted `sb-puhyhrirolcxymzgtoms-auth-token`, loaded `/api/v1/me/profile`,
 and bootstrapped a username plus default space. The client now fails loudly
 when `VITE_SUPABASE_URL` or `VITE_SUPABASE_ANON_KEY` is missing instead of
 falling back to an invalid key, and Google sign-in from `http://localhost:5173`
-reaches Google's consent screen. Before production auth, add the production
+is confirmed working end-to-end. Before production auth, add the production
 origins to the redirect allow list and configure SMTP/email templates; the
 service key must never reach the browser.
 
