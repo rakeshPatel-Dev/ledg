@@ -220,8 +220,7 @@ export default function ProfilePage() {
   const displayName = profileData?.name || user?.name || "User";
 
   const isGoogle = profileData?.provider === "google";
-  // Supabase reports email/password accounts as "email" (better-auth used
-  // "credential").
+  // Supabase reports email/password accounts as "email".
   const isCredential = profileData?.provider === "email";
 
   return (

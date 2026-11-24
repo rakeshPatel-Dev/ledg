@@ -10,7 +10,7 @@ import {
 import type { Session } from "@supabase/supabase-js";
 
 import { getApi } from "./api";
-import { supabase } from "./auth-client";
+import { supabase, supabaseConfigError } from "./auth-client";
 
 export interface AuthUser {
   /** Supabase auth user id, which is also the public.users id. */
@@ -59,7 +59,29 @@ function metadataImage(session: Session): string | null {
   return image || null;
 }
 
+function SupabaseConfigErrorScreen() {
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-3 px-6 text-center">
+      <h1 className="text-xl font-extrabold tracking-tight">
+        Supabase is not configured
+      </h1>
+      <p className="text-sm font-medium text-muted-foreground">{supabaseConfigError}</p>
+      <p className="text-xs text-muted-foreground">
+        Copy the publishable/anon key from Supabase → Project Settings → API Keys, add it
+        to <code>client/.env.local</code>, and restart Vite.
+      </p>
+    </div>
+  );
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
+  if (supabaseConfigError) {
+    return <SupabaseConfigErrorScreen />;
+  }
+  return <AuthProviderInner>{children}</AuthProviderInner>;
+}
+
+function AuthProviderInner({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -101,12 +123,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     mounted.current = true;
 
-    void supabase.auth.getSession().then(async ({ data }) => {
-      if (!mounted.current) return;
-      setSession(data.session);
-      await loadProfile(data.session);
-      if (mounted.current) setIsLoaded(true);
-    });
+    void supabase.auth
+      .getSession()
+      .then(async ({ data, error }) => {
+        if (!mounted.current) return;
+        if (error) {
+          // eslint-disable-next-line no-console
+          console.error("[auth] Failed to read the Supabase session:", error.message);
+        }
+        setSession(data.session);
+        await loadProfile(data.session);
+        if (mounted.current) setIsLoaded(true);
+      })
+      .catch((error) => {
+        // eslint-disable-next-line no-console
+        console.error("[auth] Failed to initialize the Supabase session:", error);
+        if (mounted.current) setIsLoaded(true);
+      });
 
     const {
       data: { subscription },
