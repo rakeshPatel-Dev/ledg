@@ -1,20 +1,14 @@
-import mongoose, { Types } from "mongoose";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { TransactionModel } from "../transactions/model.js";
+import { closeDatabase, db } from "../../db/client.js";
+import { spaces, transactions, users } from "../../db/schema.js";
+import { resetDatabase } from "../../test/db.js";
 import { getAnalyticsSummaryData, getDashboardData } from "./repository.js";
 
-const TEST_URI = process.env.MONGODB_TEST_URI ?? "mongodb://localhost:27017/ledg_test";
-
-const spaceId = new Types.ObjectId();
-const otherSpaceId = new Types.ObjectId();
-const userId = new Types.ObjectId();
-
-const createdBy = {
-  userId,
-  name: "Test User",
-  email: "test@example.com",
-};
+const spaceId = randomUUID();
+const otherSpaceId = randomUUID();
+const userId = randomUUID();
 
 function tx(overrides: Record<string, unknown> = {}) {
   return {
@@ -26,7 +20,10 @@ function tx(overrides: Record<string, unknown> = {}) {
     date: new Date("2026-11-02T06:00:00.000Z"),
     paymentMethod: "cash",
     source: "manual",
-    createdBy,
+    createdByUserId: userId,
+    createdByName: "Test User",
+    createdByEmail: "test@example.com",
+    createdByUsername: null,
     ...overrides,
   };
 }
@@ -41,22 +38,30 @@ const PREVIOUS_RANGE = {
 };
 
 beforeAll(async () => {
-  await mongoose.connect(TEST_URI);
-  await mongoose.connection.db?.dropDatabase();
+  await resetDatabase();
+  await db.insert(users).values({
+    id: userId,
+    email: "test@example.com",
+    name: "Test User",
+  });
+  await db.insert(spaces).values([
+    { id: spaceId, ownerId: userId, name: "Home", type: "personal" },
+    { id: otherSpaceId, ownerId: userId, name: "Other", type: "personal" },
+  ]);
 });
 
 afterAll(async () => {
-  await mongoose.connection.db?.dropDatabase();
-  await mongoose.disconnect();
+  await resetDatabase();
+  await closeDatabase();
 });
 
 beforeEach(async () => {
-  await TransactionModel.deleteMany({});
+  await db.delete(transactions);
 });
 
 describe("getAnalyticsSummaryData", () => {
-  it("computes totals, payment methods, and trend buckets in one pipeline", async () => {
-    await TransactionModel.insertMany([
+  it("computes totals, payment methods, and trend buckets", async () => {
+    await db.insert(transactions).values([
       tx({
         type: "income",
         category: "Salary",
@@ -124,11 +129,13 @@ describe("getAnalyticsSummaryData", () => {
   });
 
   it("groups trend points by month when asked", async () => {
-    await TransactionModel.insertMany([
-      tx({ amount: 100, date: new Date("2026-11-02T06:00:00.000Z") }),
-      tx({ amount: 250, date: new Date("2026-11-20T06:00:00.000Z") }),
-      tx({ amount: 400, date: new Date("2026-12-05T06:00:00.000Z") }),
-    ]);
+    await db
+      .insert(transactions)
+      .values([
+        tx({ amount: 100, date: new Date("2026-11-02T06:00:00.000Z") }),
+        tx({ amount: 250, date: new Date("2026-11-20T06:00:00.000Z") }),
+        tx({ amount: 400, date: new Date("2026-12-05T06:00:00.000Z") }),
+      ]);
 
     const data = await getAnalyticsSummaryData(
       [spaceId],
@@ -146,7 +153,7 @@ describe("getAnalyticsSummaryData", () => {
 
 describe("getDashboardData", () => {
   it("excludes dues from totals and keeps them in recent activity", async () => {
-    await TransactionModel.insertMany([
+    await db.insert(transactions).values([
       tx({
         type: "income",
         category: "Salary",

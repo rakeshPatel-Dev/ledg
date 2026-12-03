@@ -1,5 +1,3 @@
-import { Types } from "mongoose";
-
 import {
   ConflictError,
   ForbiddenError,
@@ -8,15 +6,17 @@ import {
 import * as spaceRepository from "../spaces/repository.js";
 import * as transactionRepository from "./repository.js";
 import { assertSpaceAccess } from "../spaces/access.js";
+import type { TransactionInput } from "../../shared/index.js";
+import type { TransactionUpdate } from "./repository.js";
 import { getUserContext } from "./user-context.js";
 import * as notificationService from "../notifications/service.js";
 import { invalidateDashboardCache } from "../analytics/cache.js";
 import { logger } from "../../config/logger.js";
 
 export async function createUserTransaction(
-  userId: Types.ObjectId,
+  userId: string,
   spaceId: string,
-  data: Record<string, unknown>
+  data: TransactionInput
 ) {
   const { space } = await assertSpaceAccess(spaceId, userId);
   const user = await getUserContext(userId);
@@ -29,16 +29,14 @@ export async function createUserTransaction(
   };
 
   const transaction = await transactionRepository.createTransaction({
-    spaceId: space._id,
+    spaceId: space.id,
     ...data,
     createdBy,
   });
 
   // If shared space, notify other members in real-time
   if (space.isShared && space.members && space.members.length > 1) {
-    const otherMembers = space.members.filter(
-      (m) => m.userId.toString() !== userId.toString()
-    );
+    const otherMembers = space.members.filter((m) => m.userId !== userId);
 
     if (otherMembers.length > 0) {
       await notificationService
@@ -46,10 +44,10 @@ export async function createUserTransaction(
           recipientIds: otherMembers.map((m) => m.userId),
           type: "transaction_added",
           data: {
-            spaceId: String(space._id),
+            spaceId: space.id,
             spaceName: space.name,
             transactionId: transaction.id,
-            actorId: String(userId),
+            actorId: userId,
             actorName: user.name,
             transactionType: transaction.type,
             amount: transaction.amount,
@@ -61,16 +59,13 @@ export async function createUserTransaction(
     }
   }
 
-  await invalidateDashboardCache([
-    String(userId),
-    ...(space.members ?? []).map((m) => String(m.userId)),
-  ]);
+  await invalidateDashboardCache([userId, ...(space.members ?? []).map((m) => m.userId)]);
 
   return transaction;
 }
 
 export async function listUserTransactions(
-  userId: Types.ObjectId,
+  userId: string,
   spaceId: string,
   query: {
     category?: string;
@@ -85,7 +80,7 @@ export async function listUserTransactions(
   const { space } = await assertSpaceAccess(spaceId, userId);
 
   const { items, total } = await transactionRepository.findTransactions({
-    spaceId: space._id,
+    spaceId: space.id,
     category: query.category,
     type: query.type,
     dateFrom: query.dateFrom ? new Date(query.dateFrom) : undefined,
@@ -108,7 +103,7 @@ export async function listUserTransactions(
 }
 
 export async function getUserTransaction(
-  userId: Types.ObjectId,
+  userId: string,
   spaceId: string,
   transactionId: string
 ) {
@@ -116,7 +111,7 @@ export async function getUserTransaction(
 
   const transaction = await transactionRepository.findTransactionById(
     transactionId,
-    space._id
+    space.id
   );
 
   if (!transaction) {
@@ -127,10 +122,10 @@ export async function getUserTransaction(
 }
 
 export async function updateUserTransaction(
-  userId: Types.ObjectId,
+  userId: string,
   spaceId: string,
   transactionId: string,
-  data: Record<string, unknown>
+  data: TransactionUpdate & { fromSpaceId?: string }
 ) {
   const { fromSpaceId, ...updateData } = data;
   const fromSpace = fromSpaceId as string | undefined;
@@ -145,7 +140,7 @@ export async function updateUserTransaction(
 
   const existingTxn = await transactionRepository.findTransactionById(
     transactionId,
-    sourceAccess.space._id
+    sourceAccess.space.id
   );
 
   if (!existingTxn) {
@@ -160,9 +155,7 @@ export async function updateUserTransaction(
 
   // Permission check: source-space owner can edit anything in the space;
   // a member can only edit/edit-move their own transactions.
-  const isCreator =
-    existingTxn.createdBy?.userId &&
-    existingTxn.createdBy.userId.toString() === userId.toString();
+  const isCreator = existingTxn.createdBy.userId === userId;
 
   if (sourceAccess.role !== "owner" && !isCreator) {
     throw new ForbiddenError("You can only edit transactions created by yourself");
@@ -176,14 +169,14 @@ export async function updateUserTransaction(
 
     updatedTransaction = await transactionRepository.moveTransaction(
       transactionId,
-      sourceAccess.space._id,
-      targetAccess.space._id,
+      sourceAccess.space.id,
+      targetAccess.space.id,
       updateData
     );
   } else {
     updatedTransaction = await transactionRepository.updateTransaction(
       transactionId,
-      sourceAccess.space._id,
+      sourceAccess.space.id,
       updateData
     );
   }
@@ -193,21 +186,17 @@ export async function updateUserTransaction(
   }
 
   // If owner modified someone else's transaction, notify the creator
-  if (
-    sourceAccess.role === "owner" &&
-    existingTxn.createdBy?.userId &&
-    existingTxn.createdBy.userId.toString() !== userId.toString()
-  ) {
+  if (sourceAccess.role === "owner" && existingTxn.createdBy.userId !== userId) {
     await notificationService
       .notify({
         userId: existingTxn.createdBy.userId,
         type: "transaction_modified",
         variant: "edited",
         data: {
-          spaceId: String(sourceAccess.space._id),
+          spaceId: String(sourceAccess.space.id),
           spaceName: sourceAccess.space.name,
           transactionId: updatedTransaction.id,
-          actorId: String(userId),
+          actorId: userId,
           actorName: user.name,
           amount: updatedTransaction.amount,
         },
@@ -216,8 +205,8 @@ export async function updateUserTransaction(
   }
 
   const affectedUsers = new Set<string>([
-    String(userId),
-    ...(sourceAccess.space.members ?? []).map((m) => String(m.userId)),
+    userId,
+    ...(sourceAccess.space.members ?? []).map((m) => m.userId),
   ]);
   if (isMove) {
     for (const memberId of await spaceRepository.findMemberUserIds(spaceId)) {
@@ -233,10 +222,7 @@ export async function updateUserTransaction(
  * Undo an import by deleting only the transactions the same user created.
  * Dues-linked rows are never removed here.
  */
-export async function deleteUserCreatedTransactions(
-  userId: Types.ObjectId,
-  ids: string[]
-) {
+export async function deleteUserCreatedTransactions(userId: string, ids: string[]) {
   if (ids.length === 0) return { deleted: 0 };
 
   const rows = await transactionRepository.findUserCreatedTransactionIds(ids, userId);
@@ -247,7 +233,7 @@ export async function deleteUserCreatedTransactions(
     userId
   );
 
-  const affectedUsers = new Set<string>([String(userId)]);
+  const affectedUsers = new Set<string>([userId]);
   for (const spaceId of new Set(rows.map((row) => row.spaceId))) {
     for (const memberId of await spaceRepository.findMemberUserIds(spaceId)) {
       affectedUsers.add(memberId);
@@ -259,7 +245,7 @@ export async function deleteUserCreatedTransactions(
 }
 
 export async function deleteUserTransaction(
-  userId: Types.ObjectId,
+  userId: string,
   spaceId: string,
   transactionId: string
 ) {
@@ -268,16 +254,14 @@ export async function deleteUserTransaction(
 
   const existingTxn = await transactionRepository.findTransactionById(
     transactionId,
-    space._id
+    space.id
   );
 
   if (!existingTxn) {
     throw new NotFoundError("Transaction");
   }
 
-  const isCreator =
-    existingTxn.createdBy?.userId &&
-    existingTxn.createdBy.userId.toString() === userId.toString();
+  const isCreator = existingTxn.createdBy.userId === userId;
 
   if (role !== "owner" && !isCreator) {
     throw new ForbiddenError("You can only delete transactions created by yourself");
@@ -291,27 +275,23 @@ export async function deleteUserTransaction(
     );
   }
 
-  const deleted = await transactionRepository.deleteTransaction(transactionId, space._id);
+  const deleted = await transactionRepository.deleteTransaction(transactionId, space.id);
 
   if (!deleted) {
     throw new NotFoundError("Transaction");
   }
 
   // If owner deleted someone else's transaction, notify the creator
-  if (
-    role === "owner" &&
-    existingTxn.createdBy?.userId &&
-    existingTxn.createdBy.userId.toString() !== userId.toString()
-  ) {
+  if (role === "owner" && existingTxn.createdBy.userId !== userId) {
     await notificationService
       .notify({
         userId: existingTxn.createdBy.userId,
         type: "transaction_modified",
         variant: "deleted",
         data: {
-          spaceId: String(space._id),
+          spaceId: space.id,
           spaceName: space.name,
-          actorId: String(userId),
+          actorId: userId,
           actorName: user.name,
           amount: existingTxn.amount,
         },
@@ -321,10 +301,7 @@ export async function deleteUserTransaction(
       );
   }
 
-  await invalidateDashboardCache([
-    String(userId),
-    ...(space.members ?? []).map((m) => String(m.userId)),
-  ]);
+  await invalidateDashboardCache([userId, ...(space.members ?? []).map((m) => m.userId)]);
 
   return { id: transactionId };
 }
@@ -336,16 +313,16 @@ export interface ListAllFilters {
 }
 
 export async function listAllUserTransactions(
-  userId: Types.ObjectId,
+  userId: string,
   page = 1,
   pageSize = 20,
   filters: ListAllFilters = {}
 ) {
-  let spaceIds: Types.ObjectId[];
+  let spaceIds: string[];
 
   if (filters.spaceId && filters.spaceId !== "all") {
     const { space } = await assertSpaceAccess(filters.spaceId, userId);
-    spaceIds = [space._id];
+    spaceIds = [space.id];
   } else {
     // Union of all spaces where user is owner or member
     spaceIds = await spaceRepository.findSpaceIdsForUser(userId);

@@ -1,7 +1,78 @@
 import crypto from "node:crypto";
-import { Types } from "mongoose";
 
-import { SpaceInvitationModel, type SpaceInvitationDoc } from "./model.js";
+import { and, count, desc, eq, gt, or } from "drizzle-orm";
+
+import { db, type DatabaseExecutor } from "../../db/client.js";
+import { spaceInvitations } from "../../db/schema.js";
+import type { InvitationStatus } from "../../shared/index.js";
+
+export interface InvitationRecord {
+  id: string;
+  spaceId: string;
+  spaceName: string;
+  inviterId: string;
+  inviterName: string;
+  inviterUsername: string | null;
+  inviterEmail: string;
+  inviteeEmail: string;
+  inviteeId: string | null;
+  inviteeUsername: string | null;
+  role: "member";
+  status: InvitationStatus;
+  tokenHash: string | null;
+  expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CreateInvitationInput {
+  spaceId: string;
+  spaceName: string;
+  inviterId: string;
+  inviterName: string;
+  inviterUsername?: string | null;
+  inviterEmail: string;
+  inviteeEmail: string;
+  inviteeId?: string | null;
+  inviteeUsername?: string | null;
+  tokenHash: string;
+  expiresAt: Date;
+}
+
+export interface UpdateInvitationInput {
+  spaceName?: string;
+  inviterName?: string;
+  inviterUsername?: string | null;
+  inviteeEmail?: string;
+  inviteeId?: string | null;
+  inviteeUsername?: string | null;
+  status?: InvitationStatus;
+  tokenHash?: string | null;
+  expiresAt?: Date;
+}
+
+type InvitationRow = typeof spaceInvitations.$inferSelect;
+
+function toRecord(row: InvitationRow): InvitationRecord {
+  return {
+    id: row.id,
+    spaceId: row.spaceId,
+    spaceName: row.spaceName,
+    inviterId: row.inviterId,
+    inviterName: row.inviterName,
+    inviterUsername: row.inviterUsername,
+    inviterEmail: row.inviterEmail,
+    inviteeEmail: row.inviteeEmail,
+    inviteeId: row.inviteeId,
+    inviteeUsername: row.inviteeUsername,
+    role: "member",
+    status: row.status as InvitationStatus,
+    tokenHash: row.tokenHash,
+    expiresAt: row.expiresAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
 
 export function hashToken(rawToken: string): string {
   return crypto.createHash("sha256").update(rawToken).digest("hex");
@@ -15,99 +86,154 @@ export function generateInviteToken(): { rawToken: string; tokenHash: string } {
 
 export async function findPendingInvitationsByEmail(
   email: string,
-  userId?: Types.ObjectId | string
-): Promise<SpaceInvitationDoc[]> {
+  userId?: string
+): Promise<InvitationRecord[]> {
   const normalized = email.toLowerCase().trim();
-  const filter: Record<string, unknown> = {
-    status: "pending",
-    expiresAt: { $gt: new Date() },
-  };
-  // Match by inviteeEmail OR inviteeId so a user who changed their email
-  // after being invited still sees their pending invites (see H1).
-  filter.$or = userId
-    ? [{ inviteeEmail: normalized }, { inviteeId: new Types.ObjectId(String(userId)) }]
-    : [{ inviteeEmail: normalized }];
+  const recipient = userId
+    ? or(
+        eq(spaceInvitations.inviteeEmail, normalized),
+        eq(spaceInvitations.inviteeId, userId)
+      )
+    : eq(spaceInvitations.inviteeEmail, normalized);
 
-  const docs = await SpaceInvitationModel.find(filter).sort({ createdAt: -1 }).lean();
+  const rows = await db
+    .select()
+    .from(spaceInvitations)
+    .where(
+      and(
+        eq(spaceInvitations.status, "pending"),
+        gt(spaceInvitations.expiresAt, new Date()),
+        recipient
+      )
+    )
+    .orderBy(desc(spaceInvitations.createdAt));
 
-  return docs.map(toInvitationDto);
+  return rows.map(toRecord);
 }
 
 export async function findPendingInvitationsBySpace(
   spaceId: string
-): Promise<SpaceInvitationDoc[]> {
-  const docs = await SpaceInvitationModel.find({
-    spaceId: new Types.ObjectId(spaceId),
-    status: "pending",
-    expiresAt: { $gt: new Date() },
-  })
-    .sort({ createdAt: -1 })
-    .lean();
+): Promise<InvitationRecord[]> {
+  const rows = await db
+    .select()
+    .from(spaceInvitations)
+    .where(
+      and(
+        eq(spaceInvitations.spaceId, spaceId),
+        eq(spaceInvitations.status, "pending"),
+        gt(spaceInvitations.expiresAt, new Date())
+      )
+    )
+    .orderBy(desc(spaceInvitations.createdAt));
 
-  return docs.map(toInvitationDto);
+  return rows.map(toRecord);
 }
 
-export async function findInvitationById(id: string): Promise<SpaceInvitationDoc | null> {
-  const doc = await SpaceInvitationModel.findById(id).lean();
-  return doc ? toInvitationDto(doc) : null;
+export async function findInvitationById(id: string): Promise<InvitationRecord | null> {
+  const [row] = await db
+    .select()
+    .from(spaceInvitations)
+    .where(eq(spaceInvitations.id, id))
+    .limit(1);
+  return row ? toRecord(row) : null;
+}
+
+export async function findPendingInvitation(
+  spaceId: string,
+  inviteeEmail: string
+): Promise<InvitationRecord | null> {
+  const [row] = await db
+    .select()
+    .from(spaceInvitations)
+    .where(
+      and(
+        eq(spaceInvitations.spaceId, spaceId),
+        eq(spaceInvitations.inviteeEmail, inviteeEmail.toLowerCase().trim()),
+        eq(spaceInvitations.status, "pending")
+      )
+    )
+    .limit(1);
+  return row ? toRecord(row) : null;
 }
 
 export async function findInvitationByTokenHash(
   tokenHash: string
-): Promise<SpaceInvitationDoc | null> {
-  const doc = await SpaceInvitationModel.findOne({
-    tokenHash,
-    status: "pending",
-    expiresAt: { $gt: new Date() },
-  }).lean();
-
-  return doc ? toInvitationDto(doc) : null;
+): Promise<InvitationRecord | null> {
+  const [row] = await db
+    .select()
+    .from(spaceInvitations)
+    .where(
+      and(
+        eq(spaceInvitations.tokenHash, tokenHash),
+        eq(spaceInvitations.status, "pending"),
+        gt(spaceInvitations.expiresAt, new Date())
+      )
+    )
+    .limit(1);
+  return row ? toRecord(row) : null;
 }
 
-export async function countPendingInvitationsByOwner(
-  inviterId: Types.ObjectId
-): Promise<number> {
-  return SpaceInvitationModel.countDocuments({
-    inviterId,
-    status: "pending",
-    expiresAt: { $gt: new Date() },
-  });
+export async function countPendingInvitationsByOwner(inviterId: string): Promise<number> {
+  const [row] = await db
+    .select({ value: count() })
+    .from(spaceInvitations)
+    .where(
+      and(
+        eq(spaceInvitations.inviterId, inviterId),
+        eq(spaceInvitations.status, "pending"),
+        gt(spaceInvitations.expiresAt, new Date())
+      )
+    );
+  return row?.value ?? 0;
 }
 
-export async function countPendingInvitationsBySpace(
-  spaceId: Types.ObjectId | string
-): Promise<number> {
-  return SpaceInvitationModel.countDocuments({
-    spaceId: new Types.ObjectId(String(spaceId)),
-    status: "pending",
-    expiresAt: { $gt: new Date() },
-  });
+export async function countPendingInvitationsBySpace(spaceId: string): Promise<number> {
+  const [row] = await db
+    .select({ value: count() })
+    .from(spaceInvitations)
+    .where(
+      and(
+        eq(spaceInvitations.spaceId, spaceId),
+        eq(spaceInvitations.status, "pending"),
+        gt(spaceInvitations.expiresAt, new Date())
+      )
+    );
+  return row?.value ?? 0;
 }
 
-export async function createInvitationDoc(data: {
-  spaceId: Types.ObjectId;
-  spaceName: string;
-  inviterId: Types.ObjectId;
-  inviterName: string;
-  inviterUsername?: string | null;
-  inviterEmail: string;
-  inviteeEmail: string;
-  inviteeUsername?: string | null;
-  tokenHash: string;
-  expiresAt: Date;
-}): Promise<SpaceInvitationDoc> {
-  const doc = await SpaceInvitationModel.create({
-    ...data,
-    inviteeEmail: data.inviteeEmail.toLowerCase().trim(),
-    role: "member",
-    status: "pending",
-  });
-  return toInvitationDto(doc.toObject());
+export async function createInvitation(
+  input: CreateInvitationInput
+): Promise<InvitationRecord> {
+  const [row] = await db
+    .insert(spaceInvitations)
+    .values({
+      spaceId: input.spaceId,
+      spaceName: input.spaceName,
+      inviterId: input.inviterId,
+      inviterName: input.inviterName,
+      inviterUsername: input.inviterUsername ?? null,
+      inviterEmail: input.inviterEmail.toLowerCase().trim(),
+      inviteeEmail: input.inviteeEmail.toLowerCase().trim(),
+      inviteeId: input.inviteeId ?? null,
+      inviteeUsername: input.inviteeUsername ?? null,
+      role: "member",
+      status: "pending",
+      tokenHash: input.tokenHash,
+      expiresAt: input.expiresAt,
+    })
+    .returning();
+  return toRecord(row);
 }
 
-function toInvitationDto(doc: Record<string, unknown>): SpaceInvitationDoc {
-  return {
-    ...doc,
-    id: String(doc._id),
-  } as unknown as SpaceInvitationDoc;
+export async function updateInvitation(
+  id: string,
+  data: UpdateInvitationInput,
+  executor: DatabaseExecutor = db
+): Promise<InvitationRecord | null> {
+  const [row] = await executor
+    .update(spaceInvitations)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(spaceInvitations.id, id))
+    .returning();
+  return row ? toRecord(row) : null;
 }

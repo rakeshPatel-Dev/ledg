@@ -1,13 +1,12 @@
-import mongoose, { Types } from "mongoose";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { count, eq } from "drizzle-orm";
 
-import { SpaceModel } from "../spaces/model.js";
+import { closeDatabase, db } from "../../db/client.js";
+import { spaces, transactions, users } from "../../db/schema.js";
+import { resetDatabase } from "../../test/db.js";
 import * as spaceRepository from "../spaces/repository.js";
-import { TransactionModel } from "../transactions/model.js";
-import { UserModel } from "../users/model.js";
 import { importTransactions } from "./service.js";
-
-const TEST_URI = process.env.MONGODB_TEST_URI ?? "mongodb://localhost:27017/ledg_test";
 
 function row(overrides: Record<string, unknown> = {}) {
   return {
@@ -21,33 +20,37 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
+async function countTransactions(spaceId: string): Promise<number> {
+  const [result] = await db
+    .select({ value: count() })
+    .from(transactions)
+    .where(eq(transactions.spaceId, spaceId));
+  return result?.value ?? 0;
+}
+
 describe("importTransactions", () => {
-  let userId: Types.ObjectId;
+  let userId: string;
   let spaceId: string;
 
   beforeAll(async () => {
-    await mongoose.connect(TEST_URI);
-    await mongoose.connection.db?.dropDatabase();
+    await resetDatabase();
   });
 
   afterAll(async () => {
-    await mongoose.connection.db?.dropDatabase();
-    await mongoose.disconnect();
+    await resetDatabase();
+    await closeDatabase();
   });
 
   beforeEach(async () => {
-    await Promise.all([
-      UserModel.deleteMany({}),
-      SpaceModel.deleteMany({}),
-      TransactionModel.deleteMany({}),
-    ]);
+    await resetDatabase();
 
-    const user = await UserModel.create({
+    userId = randomUUID();
+    await db.insert(users).values({
+      id: userId,
       email: "import@example.com",
       name: "Import User",
       fullName: "Import User",
     });
-    userId = user._id;
 
     const space = await spaceRepository.createSpace(
       {
@@ -58,7 +61,7 @@ describe("importTransactions", () => {
       },
       { name: "Personal", type: "personal" }
     );
-    spaceId = String(space.id);
+    spaceId = space.id;
   });
 
   it("imports rows into the target space and stamps createdBy", async () => {
@@ -82,14 +85,14 @@ describe("importTransactions", () => {
     expect(result.skipped).toBe(0);
     expect(result.failed).toBe(0);
     expect(result.errors).toEqual([]);
+    expect(await countTransactions(spaceId)).toBe(2);
 
-    const count = await TransactionModel.countDocuments({
-      spaceId: new Types.ObjectId(spaceId),
-    });
-    expect(count).toBe(2);
-
-    const saved = await TransactionModel.findOne({ category: "Food" }).lean();
-    expect(saved?.createdBy?.email).toBe("import@example.com");
+    const [saved] = await db
+      .select()
+      .from(transactions)
+      .where(eq(transactions.category, "Food"))
+      .limit(1);
+    expect(saved?.createdByEmail).toBe("import@example.com");
     expect(saved?.source).toBe("manual");
   });
 
@@ -122,11 +125,7 @@ describe("importTransactions", () => {
 
     expect(second.imported).toBe(1);
     expect(second.skipped).toBe(0);
-    expect(
-      await TransactionModel.countDocuments({
-        spaceId: new Types.ObjectId(spaceId),
-      })
-    ).toBe(2);
+    expect(await countTransactions(spaceId)).toBe(2);
   });
 
   it("creates a missing space named in the file", async () => {
@@ -139,13 +138,17 @@ describe("importTransactions", () => {
     expect(result.imported).toBe(1);
     expect(result.spacesCreated).toBe(1);
 
-    const space = await SpaceModel.findOne({ name: "Trip" }).lean();
-    expect(space).toBeTruthy();
-    expect(await TransactionModel.countDocuments({ spaceId: space!._id })).toBe(1);
+    const [space] = await db
+      .select()
+      .from(spaces)
+      .where(eq(spaces.name, "Trip"))
+      .limit(1);
+    expect(space).toBeDefined();
+    expect(await countTransactions(space.id)).toBe(1);
   });
 
   it("falls back to spaceName when a backup's spaceId is stale", async () => {
-    const staleId = new Types.ObjectId().toString();
+    const staleId = randomUUID();
 
     const result = await importTransactions(userId, {
       createSpaces: false,
@@ -154,11 +157,7 @@ describe("importTransactions", () => {
     });
 
     expect(result.imported).toBe(1);
-    expect(
-      await TransactionModel.countDocuments({
-        spaceId: new Types.ObjectId(spaceId),
-      })
-    ).toBe(1);
+    expect(await countTransactions(spaceId)).toBe(1);
   });
 
   it("rejects bad rows individually without failing the file", async () => {

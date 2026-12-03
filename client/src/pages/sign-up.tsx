@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, Loader2, Mail, RotateCcw, Check, UserPlus, X } from "lucide-react";
 
 import AppLogo from "@/components/common/app-logo";
@@ -8,13 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { PasswordStrength, passwordRuleError } from "@/components/ui/password-strength";
-import { authClient } from "@/lib/auth-client";
+import { authRedirectUrl, supabase } from "@/lib/auth-client";
 import { getAuthEmail, getAuthRedirect } from "@/lib/auth-redirect";
-import { getApi } from "@/lib/api";
+import { useAuth } from "@/lib/auth-provider";
 import { useUsernameCheck } from "@/hooks/use-username-check";
 
 export default function SignUpPage() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const { refetch } = useAuth();
   const redirectTo = getAuthRedirect(location.state);
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
@@ -53,31 +55,27 @@ export default function SignUpPage() {
         return;
       }
 
-      const { error: signUpError } = await (
-        authClient.signUp.email as unknown as (data: {
-          name: string;
-          email: string;
-          password: string;
-          username?: string;
-          callbackURL?: string;
-        }) => Promise<{ error?: { message?: string } | null }>
-      )({
-        name,
+      const { data, error: signUpError } = await supabase.auth.signUp({
         email,
         password,
-        username,
-        callbackURL: window.location.origin + redirectTo,
+        options: {
+          // The username is app-owned; bootstrap picks it up from the JWT
+          // metadata on the first authenticated request.
+          data: { name, username },
+          emailRedirectTo: authRedirectUrl(redirectTo),
+        },
       });
       if (signUpError) {
         setError(signUpError.message ?? "Failed to create account");
         return;
       }
 
-      // Best effort sync
-      try {
-        await getApi().me.updateUsername(username);
-      } catch {
-        /* non-blocking */
+      // With email confirmation enabled there is no session yet. If the
+      // project has confirmation disabled, go straight into the app.
+      if (data.session) {
+        await refetch();
+        navigate(redirectTo, { replace: true });
+        return;
       }
 
       setVerificationSent(true);
@@ -92,10 +90,12 @@ export default function SignUpPage() {
     setResendLoading(true);
     setError("");
     try {
-      await authClient.sendVerificationEmail({
+      const { error: resendError } = await supabase.auth.resend({
+        type: "signup",
         email,
-        callbackURL: window.location.origin + redirectTo,
+        options: { emailRedirectTo: authRedirectUrl(redirectTo) },
       });
+      if (resendError) throw resendError;
     } catch {
       setError("Failed to resend verification email. Please try again.");
     } finally {
@@ -106,11 +106,17 @@ export default function SignUpPage() {
   const handleGoogle = async () => {
     setGoogleLoading(true);
     try {
-      await authClient.signIn.social({
+      const { error: socialError } = await supabase.auth.signInWithOAuth({
         provider: "google",
-        callbackURL: window.location.origin + redirectTo,
+        options: { redirectTo: authRedirectUrl(redirectTo) },
       });
+      if (socialError) {
+        setError(socialError.message ?? "Google sign-up failed");
+        setGoogleLoading(false);
+      }
+      // On success the browser is redirected to the provider.
     } catch {
+      setError("Google sign-up failed. Please try again.");
       setGoogleLoading(false);
     }
   };

@@ -5,16 +5,13 @@ import { createRequire } from "node:module";
 import type { RequestHandler } from "express";
 import express from "express";
 import cors from "cors";
-import mongoose from "mongoose";
 import { pinoHttp } from "pino-http";
-import { toNodeHandler } from "better-auth/node";
 
 import apiRoutes from "./routes.js";
-import { getAuth } from "./auth.js";
 import { logger } from "./config/logger.js";
 import { initErrorTracking } from "./config/error-tracking.js";
 import { errorHandler, notFoundHandler } from "./common/middlewares/error-handler.js";
-import { connectDatabase } from "./database/index.js";
+import { checkDatabase as checkPostgres } from "./db/client.js";
 import { csrfProtection } from "./common/middlewares/csrf.js";
 
 validateEnv();
@@ -40,9 +37,9 @@ const isProd = process.env.NODE_ENV === "production";
 
 // CORS_ORIGIN accepts a comma-separated list of allowed origins.
 // Example: "https://ledg-web.vercel.app,https://www.ledg.app"
-// In development, leave unset to allow all origins (reflects the request
-// origin, so credentialed/cookie requests work). In production it is
-// required by validateEnv().
+// In development, leave unset to reflect any request origin. In production it
+// is required by validateEnv(). Auth travels in the Authorization header, so
+// the API never sets or accepts cookies.
 const rawOrigins = process.env.CORS_ORIGIN;
 const allowedOrigins = rawOrigins ? rawOrigins.split(",").map((o) => o.trim()) : null;
 
@@ -95,22 +92,9 @@ app.use(
             cb(new Error(`CORS: origin '${origin}' not allowed`));
           }
         }
-      : true, // dev only: reflect any request origin (required for credentials)
-    credentials: true,
+      : true, // dev only: reflect any request origin
   })
 );
-
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 100,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: "Too many requests, please try again later.",
-    errors: [],
-  },
-});
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -124,34 +108,13 @@ const apiLimiter = rateLimit({
   },
 });
 
-// BetterAuth — mounted BEFORE express.json() so it can read the raw request
-// body (it parses the stream itself). csrfProtection blocks state-changing
-// requests whose Origin/Referer is not a trusted origin (safe methods pass).
-app.all("/api/auth/*splat", authLimiter, csrfProtection, async (req, res, next) => {
-  try {
-    const auth = await getAuth();
-    await toNodeHandler(auth)(req, res);
-  } catch (error) {
-    next(error);
-  }
-});
-
 app.use(express.json({ limit: "1mb" }));
 
-// Reuse the Mongo connection across serverless invocations.
-app.use(async (_req, _res, next) => {
-  try {
-    await connectDatabase();
-    next();
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.get("/health", (_req, res) => {
+app.get("/health", async (_req, res) => {
+  const postgres = await checkPostgres();
   res.json({
     status: "ok",
-    db: { readyState: mongoose.connection.readyState },
+    db: { postgres },
   });
 });
 

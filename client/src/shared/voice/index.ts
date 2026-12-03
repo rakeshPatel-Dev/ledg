@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { PAYMENT_METHODS, TRANSACTION_TYPES } from "../enums/index.js";
+import { UUID_REGEX } from "../constants/index.js";
 
 export * from "./categories.js";
 
@@ -12,10 +13,7 @@ export * from "./categories.js";
  * stateless and safe to run on serverless hosts.
  */
 
-const objectIdSchema = z
-  .string()
-  .trim()
-  .regex(/^[0-9a-fA-F]{24}$/, "Invalid id");
+const objectIdSchema = z.string().trim().regex(UUID_REGEX, "Invalid id");
 
 const isoDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected YYYY-MM-DD");
 

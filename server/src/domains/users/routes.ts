@@ -22,8 +22,7 @@ router.get("/profile", userController.getProfile);
 router.patch("/profile", userController.updateProfile);
 // Sensitive account mutations get a strict rate limit on top of the API limiter
 router.patch("/username", sensitiveActionLimiter, userController.updateUsername);
-router.patch("/email", sensitiveActionLimiter, userController.updateEmail);
-router.post("/password", sensitiveActionLimiter, userController.changePassword);
+router.delete("/", sensitiveActionLimiter, userController.deleteAccount);
 router.get("/provider", userController.getProvider);
 
 export default router;

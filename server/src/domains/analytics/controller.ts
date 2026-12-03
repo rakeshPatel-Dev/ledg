@@ -3,12 +3,11 @@ import type { Response } from "express";
 import { asyncHandler } from "../../common/utils/async-handler.js";
 import type { AuthRequest } from "../../common/middlewares/authenticate.js";
 import { BadRequestError } from "../../common/errors/index.js";
+import { isUuid } from "../../shared/index.js";
 import * as analyticsService from "./service.js";
 
 const VALID_PERIODS = ["today", "month", "3months", "year", "all", "custom"] as const;
 type Period = (typeof VALID_PERIODS)[number];
-
-const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 
 function parsePeriod(raw: unknown): Period {
   if (typeof raw === "string" && VALID_PERIODS.includes(raw as Period)) {
@@ -20,7 +19,7 @@ function parsePeriod(raw: unknown): Period {
 function parseSpaceId(raw: unknown): string {
   const value = String(raw ?? "");
   // "all" aggregates across every space the user owns
-  if (value === "all" || OBJECT_ID_RE.test(value)) {
+  if (value === "all" || isUuid(value)) {
     return value;
   }
   throw new BadRequestError("Invalid space id");

@@ -11,7 +11,7 @@ import {
   validateMemberInvite,
   validateTransferOwnership,
 } from "./validator.js";
-import { UserModel } from "../users/model.js";
+import { findUserById } from "../users/repository.js";
 import { NotFoundError } from "../../common/errors/index.js";
 import { listPendingForSpace } from "../invitations/service.js";
 import {
@@ -24,10 +24,10 @@ import {
 import { ConflictError } from "../../common/errors/index.js";
 
 async function getAuthUserInfo(req: AuthRequest) {
-  const user = await UserModel.findById(req.userId).lean();
+  const user = await findUserById(req.userId!);
   if (!user) throw new NotFoundError("User");
   return {
-    userId: user._id,
+    userId: user.id,
     name: user.name || "Ledg User",
     email: user.email,
     username: user.username ?? null,

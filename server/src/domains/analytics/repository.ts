@@ -1,7 +1,7 @@
-import { Types } from "mongoose";
-import type { PipelineStage } from "mongoose";
+import { and, count, desc, eq, gte, inArray, lte, ne, sql, type SQL } from "drizzle-orm";
 
-import { TransactionModel } from "../transactions/model.js";
+import { db } from "../../db/client.js";
+import { transactions } from "../../db/schema.js";
 
 export interface DateRange {
   from?: Date;
@@ -80,382 +80,295 @@ export interface TrendPoint {
 
 const ZERO_TOTALS: SummaryTotals = { totalIncome: 0, totalExpense: 0, count: 0 };
 
-// Fixed app timezone (Asia/Kathmandu, UTC+05:45, no DST). Kept as a string so
-// Mongo's `$dateToString` buckets align with the JS boundary helpers in the
-// analytics service.
-const APP_TZ = "+05:45";
+// Fixed app timezone (Asia/Kathmandu, UTC+05:45, no DST). Postgres resolves the
+// name so the buckets stay aligned with the JS boundary helpers in the service.
+const APP_TZ = "Asia/Kathmandu";
 
-// ─── Pipeline fragments ──────────────────────────────────────────────────────
-//
-// Every read below starts with an indexed `$match` on `spaceId` and then uses
-// `$facet` so all the dashboard/analytics buckets are computed in one round
-// trip. See phases.md for the trade-off (in-memory bucketing after the first
-// indexed match).
-
-function spaceMatch(spaceIds: Types.ObjectId[]): Record<string, unknown> {
-  return spaceIds.length === 1
-    ? { spaceId: spaceIds[0] }
-    : { spaceId: { $in: spaceIds } };
+function spaceFilter(spaceIds: string[]): SQL {
+  return inArray(transactions.spaceId, spaceIds);
 }
 
-function dateMatch(range?: DateRange): Record<string, unknown> {
-  if (!range?.from && !range?.to) return {};
-
-  const condition: Record<string, Date> = {};
-  if (range.from) condition.$gte = range.from;
-  if (range.to) condition.$lte = range.to;
-  return { date: condition };
+function rangeFilters(range?: DateRange): SQL[] {
+  const filters: SQL[] = [];
+  if (range?.from) filters.push(gte(transactions.date, range.from));
+  if (range?.to) filters.push(lte(transactions.date, range.to));
+  return filters;
 }
 
-function summaryGroupStage(): PipelineStage.FacetPipelineStage[] {
-  return [
-    {
-      $group: {
-        _id: null,
-        // Dues-linked entries are loan principal/settlement movements, not
-        // operating income or spending. Keep them out of every P&L total so
-        // budgets, savings rate and deltas agree with the category breakdowns
-        // (which already exclude them). `count` still includes every row so
-        // empty states and transaction counts remain accurate.
-        totalIncome: {
-          $sum: {
-            $cond: [
-              {
-                $and: [{ $eq: ["$type", "income"] }, { $ne: ["$source", "dues"] }],
-              },
-              "$amount",
-              0,
-            ],
-          },
-        },
-        totalExpense: {
-          $sum: {
-            $cond: [
-              {
-                $and: [{ $eq: ["$type", "expense"] }, { $ne: ["$source", "dues"] }],
-              },
-              "$amount",
-              0,
-            ],
-          },
-        },
-        count: { $sum: 1 },
-      },
-    },
-    {
-      $project: {
-        _id: 0,
-        totalIncome: 1,
-        totalExpense: 1,
-        count: 1,
-      },
-    },
-  ];
+/**
+ * Dues-linked entries are loan principal/settlement movements, not operating
+ * income or spending. Keep them out of every P&L total so budgets, savings
+ * rate and deltas agree with the category breakdowns (which already exclude
+ * them). `count` still includes every row so empty states and transaction
+ * counts remain accurate.
+ */
+async function summaryTotals(
+  spaceIds: string[],
+  range?: DateRange
+): Promise<SummaryTotals> {
+  if (spaceIds.length === 0) return ZERO_TOTALS;
+
+  const [row] = await db
+    .select({
+      totalIncome: sql<number>`coalesce(sum(case when ${transactions.type} = 'income' and ${transactions.source} <> 'dues' then ${transactions.amount} else 0 end), 0)::float8`,
+      totalExpense: sql<number>`coalesce(sum(case when ${transactions.type} = 'expense' and ${transactions.source} <> 'dues' then ${transactions.amount} else 0 end), 0)::float8`,
+      count: count(),
+    })
+    .from(transactions)
+    .where(and(spaceFilter(spaceIds), ...rangeFilters(range)));
+
+  return row ?? ZERO_TOTALS;
 }
 
-function categoryGroupStages(): PipelineStage.FacetPipelineStage[] {
-  return [
-    {
-      $group: {
-        _id: "$category",
-        amount: { $sum: "$amount" },
-        count: { $sum: 1 },
-      },
-    },
-    { $sort: { amount: -1 } },
-    {
-      $project: {
-        _id: 0,
-        category: "$_id",
-        amount: 1,
-        count: 1,
-      },
-    },
-  ];
+async function categoryBreakdown(
+  spaceIds: string[],
+  range: DateRange | undefined,
+  type: "expense" | "income"
+): Promise<CategoryBreakdown[]> {
+  if (spaceIds.length === 0) return [];
+
+  const total = sql<number>`sum(${transactions.amount})::float8`;
+
+  return db
+    .select({
+      category: transactions.category,
+      amount: total,
+      count: count(),
+    })
+    .from(transactions)
+    .where(
+      and(
+        spaceFilter(spaceIds),
+        ...rangeFilters(range),
+        eq(transactions.type, type),
+        ne(transactions.source, "dues")
+      )
+    )
+    .groupBy(transactions.category)
+    .orderBy(desc(total));
 }
 
-function paymentMethodGroupStages(): PipelineStage.FacetPipelineStage[] {
-  return [
-    {
-      $group: {
-        _id: { $ifNull: ["$paymentMethod", "cash"] },
-        amount: { $sum: "$amount" },
-        count: { $sum: 1 },
-      },
-    },
-    { $sort: { amount: -1 } },
-    {
-      $project: {
-        _id: 0,
-        method: "$_id",
-        amount: 1,
-        count: 1,
-      },
-    },
-  ];
+async function paymentMethodBreakdown(
+  spaceIds: string[],
+  range?: DateRange
+): Promise<PaymentMethodBreakdown[]> {
+  if (spaceIds.length === 0) return [];
+
+  const method = sql<string>`coalesce(${transactions.paymentMethod}, 'cash')`;
+  const total = sql<number>`sum(${transactions.amount})::float8`;
+
+  return db
+    .select({
+      method,
+      amount: total,
+      count: count(),
+    })
+    .from(transactions)
+    .where(
+      and(
+        spaceFilter(spaceIds),
+        ...rangeFilters(range),
+        eq(transactions.type, "expense"),
+        ne(transactions.source, "dues")
+      )
+    )
+    .groupBy(method)
+    .orderBy(desc(total));
 }
 
-function trendGroupStages(
-  granularity: TrendGranularity
-): PipelineStage.FacetPipelineStage[] {
+function trendBucket(granularity: TrendGranularity): SQL<string> {
   const format =
     granularity === "hour"
-      ? "%Y-%m-%dT%H:00"
+      ? 'YYYY-MM-DD"T"HH24:00'
       : granularity === "month"
-        ? "%Y-%m"
-        : "%Y-%m-%d";
+        ? "YYYY-MM"
+        : "YYYY-MM-DD";
 
-  return [
-    {
-      $group: {
-        _id: {
-          $dateToString: { format, date: "$date", timezone: APP_TZ },
-        },
-        income: {
-          $sum: { $cond: [{ $eq: ["$type", "income"] }, "$amount", 0] },
-        },
-        expense: {
-          $sum: { $cond: [{ $eq: ["$type", "expense"] }, "$amount", 0] },
-        },
-      },
-    },
-    { $sort: { _id: 1 } },
-    {
-      $project: {
-        _id: 0,
-        key: "$_id",
-        income: 1,
-        expense: 1,
-      },
-    },
-  ];
+  return sql<string>`to_char(${transactions.date} at time zone ${APP_TZ}, ${format})`;
 }
 
-function recentTransactionStages(limit: number): PipelineStage.FacetPipelineStage[] {
-  return [
-    { $sort: { date: -1 } },
-    { $limit: limit },
-    {
-      $addFields: {
-        id: { $toString: "$_id" },
-        spaceId: { $toString: "$spaceId" },
-      },
-    },
-    {
-      $project: {
-        _id: 0,
-        id: 1,
-        spaceId: 1,
-        category: 1,
-        type: 1,
-        amount: 1,
-        note: 1,
-        date: 1,
-        paymentMethod: 1,
-        source: 1,
-        createdAt: 1,
-        updatedAt: 1,
-      },
-    },
-  ];
+async function trendPoints(
+  spaceIds: string[],
+  range: DateRange | undefined,
+  granularity: TrendGranularity
+): Promise<TrendPoint[]> {
+  if (spaceIds.length === 0) return [];
+
+  const bucket = trendBucket(granularity);
+
+  return (
+    db
+      .select({
+        key: bucket,
+        income: sql<number>`coalesce(sum(case when ${transactions.type} = 'income' then ${transactions.amount} else 0 end), 0)::float8`,
+        expense: sql<number>`coalesce(sum(case when ${transactions.type} = 'expense' then ${transactions.amount} else 0 end), 0)::float8`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          spaceFilter(spaceIds),
+          ...rangeFilters(range),
+          ne(transactions.source, "dues")
+        )
+      )
+      // Group by the select-list ordinal so the parameterized `to_char`
+      // expression is guaranteed to match the projected bucket.
+      .groupBy(sql`1`)
+      .orderBy(sql`1`)
+  );
 }
 
 // ─── Dashboard ──────────────────────────────────────────────────────────────
-//
-// Replaces six independent aggregations (all-time totals, month totals, two
-// category breakdowns, payment methods, recent transactions) with one.
 
 export async function getDashboardData(
-  spaceIds: Types.ObjectId[],
+  spaceIds: string[],
   monthStart: Date
 ): Promise<DashboardData> {
-  const monthMatch = { date: { $gte: monthStart } };
-  const monthLedgerMatch = {
-    ...monthMatch,
-    source: { $ne: "dues" },
-  };
+  if (spaceIds.length === 0) {
+    return {
+      allTime: ZERO_TOTALS,
+      month: ZERO_TOTALS,
+      expenseCategories: [],
+      incomeCategories: [],
+      paymentMethods: [],
+      recentTransactions: [],
+    };
+  }
 
-  const [result] = await TransactionModel.aggregate<{
-    allTime: SummaryTotals[];
-    month: SummaryTotals[];
-    expenseCategories: CategoryBreakdown[];
-    incomeCategories: CategoryBreakdown[];
-    paymentMethods: PaymentMethodBreakdown[];
-    recentTransactions: RecentTransaction[];
-  }>([
-    { $match: spaceMatch(spaceIds) },
-    {
-      $facet: {
-        allTime: summaryGroupStage(),
-        month: [{ $match: monthMatch }, ...summaryGroupStage()],
-        expenseCategories: [
-          { $match: { ...monthLedgerMatch, type: "expense" } },
-          ...categoryGroupStages(),
-        ],
-        incomeCategories: [
-          { $match: { ...monthLedgerMatch, type: "income" } },
-          ...categoryGroupStages(),
-        ],
-        paymentMethods: [
-          { $match: { ...monthLedgerMatch, type: "expense" } },
-          ...paymentMethodGroupStages(),
-        ],
-        recentTransactions: recentTransactionStages(5),
-      },
-    },
+  const [
+    allTime,
+    month,
+    expenseCategories,
+    incomeCategories,
+    paymentMethods,
+    recentTransactions,
+  ] = await Promise.all([
+    summaryTotals(spaceIds),
+    summaryTotals(spaceIds, { from: monthStart }),
+    categoryBreakdown(spaceIds, { from: monthStart }, "expense"),
+    categoryBreakdown(spaceIds, { from: monthStart }, "income"),
+    paymentMethodBreakdown(spaceIds, { from: monthStart }),
+    db
+      .select({
+        id: transactions.id,
+        spaceId: transactions.spaceId,
+        category: transactions.category,
+        type: transactions.type,
+        amount: transactions.amount,
+        note: transactions.note,
+        date: transactions.date,
+        paymentMethod: transactions.paymentMethod,
+        source: transactions.source,
+        createdAt: transactions.createdAt,
+        updatedAt: transactions.updatedAt,
+      })
+      .from(transactions)
+      .where(spaceFilter(spaceIds))
+      .orderBy(desc(transactions.date))
+      .limit(5),
   ]);
 
   return {
-    allTime: result?.allTime[0] ?? ZERO_TOTALS,
-    month: result?.month[0] ?? ZERO_TOTALS,
-    expenseCategories: result?.expenseCategories ?? [],
-    incomeCategories: result?.incomeCategories ?? [],
-    paymentMethods: result?.paymentMethods ?? [],
-    recentTransactions: result?.recentTransactions ?? [],
+    allTime,
+    month,
+    expenseCategories,
+    incomeCategories,
+    paymentMethods,
+    recentTransactions,
   };
 }
 
 // ─── Analytics summary ──────────────────────────────────────────────────────
-//
-// Replaces five independent aggregations (current/previous totals + three
-// category breakdowns) with one.
 
 export async function getAnalyticsSummaryData(
-  spaceIds: Types.ObjectId[],
+  spaceIds: string[],
   range: DateRange,
   previousRange: DateRange,
   granularity: TrendGranularity = "day"
 ): Promise<AnalyticsSummaryData> {
-  const currentMatch = dateMatch(range);
-  const previousMatch = dateMatch(previousRange);
+  if (spaceIds.length === 0) {
+    return {
+      current: ZERO_TOTALS,
+      previous: ZERO_TOTALS,
+      currentExpenseCategories: [],
+      previousExpenseCategories: [],
+      currentIncomeCategories: [],
+      paymentMethods: [],
+      trend: [],
+    };
+  }
 
-  const [result] = await TransactionModel.aggregate<{
-    current: SummaryTotals[];
-    previous: SummaryTotals[];
-    currentExpenseCategories: CategoryBreakdown[];
-    previousExpenseCategories: CategoryBreakdown[];
-    currentIncomeCategories: CategoryBreakdown[];
-    paymentMethods: PaymentMethodBreakdown[];
-    trend: TrendPoint[];
-  }>([
-    { $match: spaceMatch(spaceIds) },
-    {
-      $facet: {
-        current: [{ $match: currentMatch }, ...summaryGroupStage()],
-        previous: [{ $match: previousMatch }, ...summaryGroupStage()],
-        currentExpenseCategories: [
-          {
-            $match: {
-              ...currentMatch,
-              type: "expense",
-              source: { $ne: "dues" },
-            },
-          },
-          ...categoryGroupStages(),
-        ],
-        previousExpenseCategories: [
-          {
-            $match: {
-              ...previousMatch,
-              type: "expense",
-              source: { $ne: "dues" },
-            },
-          },
-          ...categoryGroupStages(),
-        ],
-        currentIncomeCategories: [
-          {
-            $match: {
-              ...currentMatch,
-              type: "income",
-              source: { $ne: "dues" },
-            },
-          },
-          ...categoryGroupStages(),
-        ],
-        paymentMethods: [
-          {
-            $match: {
-              ...currentMatch,
-              type: "expense",
-              source: { $ne: "dues" },
-            },
-          },
-          ...paymentMethodGroupStages(),
-        ],
-        trend: [
-          {
-            $match: {
-              ...currentMatch,
-              source: { $ne: "dues" },
-            },
-          },
-          ...trendGroupStages(granularity),
-        ],
-      },
-    },
+  const [
+    current,
+    previous,
+    currentExpenseCategories,
+    previousExpenseCategories,
+    currentIncomeCategories,
+    paymentMethods,
+    trend,
+  ] = await Promise.all([
+    summaryTotals(spaceIds, range),
+    summaryTotals(spaceIds, previousRange),
+    categoryBreakdown(spaceIds, range, "expense"),
+    categoryBreakdown(spaceIds, previousRange, "expense"),
+    categoryBreakdown(spaceIds, range, "income"),
+    paymentMethodBreakdown(spaceIds, range),
+    trendPoints(spaceIds, range, granularity),
   ]);
 
   return {
-    current: result?.current[0] ?? ZERO_TOTALS,
-    previous: result?.previous[0] ?? ZERO_TOTALS,
-    currentExpenseCategories: result?.currentExpenseCategories ?? [],
-    previousExpenseCategories: result?.previousExpenseCategories ?? [],
-    currentIncomeCategories: result?.currentIncomeCategories ?? [],
-    paymentMethods: result?.paymentMethods ?? [],
-    trend: result?.trend ?? [],
+    current,
+    previous,
+    currentExpenseCategories,
+    previousExpenseCategories,
+    currentIncomeCategories,
+    paymentMethods,
+    trend,
   };
 }
 
 // ─── Recurring Transactions ───────────────────────────────────────────────────
 
 export async function getRecurringTransactions(
-  spaceIds: Types.ObjectId[],
+  spaceIds: string[],
   minCount: number = 2,
   limit: number = 20
 ): Promise<RecurringGroup[]> {
-  const match = {
-    ...spaceMatch(spaceIds),
-    type: "expense",
-    source: { $ne: "dues" },
-  };
+  if (spaceIds.length === 0) return [];
 
-  const results = await TransactionModel.aggregate([
-    { $match: match },
-    {
-      $group: {
-        _id: {
-          category: "$category",
-          // normalise note: lowercase, trim
-          note: {
-            $toLower: { $trim: { input: { $ifNull: ["$note", ""] } } },
-          },
-        },
-        count: { $sum: 1 },
-        totalSpent: { $sum: "$amount" },
-        avgAmount: { $avg: "$amount" },
-        lastDate: { $max: "$date" },
-        sampleNote: { $first: "$note" },
-      },
-    },
-    { $match: { count: { $gte: minCount } } },
-    { $sort: { totalSpent: -1 } },
-    { $limit: limit },
-    {
-      $project: {
-        _id: 0,
-        key: {
-          $concat: ["$_id.category", "|", { $ifNull: ["$_id.note", ""] }],
-        },
-        category: "$_id.category",
-        note: { $ifNull: ["$sampleNote", ""] },
-        amount: { $round: ["$avgAmount", 2] },
-        count: 1,
-        totalSpent: 1,
-        lastDate: 1,
-      },
-    },
-  ]);
+  const normalizedNote = sql<string>`lower(btrim(${transactions.note}))`;
+  const totalSpent = sql<number>`sum(${transactions.amount})::float8`;
 
-  return results as RecurringGroup[];
+  const rows = await db
+    .select({
+      category: transactions.category,
+      note: sql<string>`min(${transactions.note})`,
+      normalizedNote,
+      count: count(),
+      totalSpent,
+      amount: sql<number>`round(avg(${transactions.amount})::numeric, 2)::float8`,
+      lastDate: sql<Date>`max(${transactions.date})`,
+    })
+    .from(transactions)
+    .where(
+      and(
+        spaceFilter(spaceIds),
+        eq(transactions.type, "expense"),
+        ne(transactions.source, "dues")
+      )
+    )
+    .groupBy(transactions.category, normalizedNote)
+    .having(sql`count(*) >= ${minCount}`)
+    .orderBy(desc(totalSpent))
+    .limit(limit);
+
+  return rows.map((row) => ({
+    key: `${row.category}|${row.normalizedNote ?? ""}`,
+    category: row.category,
+    note: row.note ?? "",
+    amount: row.amount,
+    count: row.count,
+    totalSpent: row.totalSpent,
+    lastDate: row.lastDate,
+  }));
 }
