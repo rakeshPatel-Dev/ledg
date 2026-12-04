@@ -16,16 +16,17 @@ export interface ToastOptions {
   cancel?: { label: string; onClick?: () => void };
 }
 
-function show(
-  kind: "info" | "success" | "error",
-  message: string,
-  options?: ToastOptions
-) {
-  cloudlet.show({
+export type ToastKind = "info" | "success" | "error";
+
+export function toToastSpec(kind: ToastKind, message: string, options?: ToastOptions) {
+  return {
     title: message,
     kind,
-    // Sonner's default, kept so toast lifetimes do not change.
-    duration: options?.duration ?? 4000,
+    // An auto-opened Island pauses the timer for action toasts, so the
+    // whole stack can wait indefinitely. Keep it collapsed instead.
+    attention: "stack" as const,
+    duration:
+      options?.duration ?? (options?.action ? 5000 : kind === "error" ? 4000 : 2500),
     ...(options?.description
       ? { description: { kind: "text" as const, text: options.description } }
       : {}),
@@ -38,7 +39,11 @@ function show(
           },
         }
       : {}),
-  });
+  };
+}
+
+function show(kind: ToastKind, message: string, options?: ToastOptions) {
+  cloudlet.show(toToastSpec(kind, message, options));
 }
 
 /**
