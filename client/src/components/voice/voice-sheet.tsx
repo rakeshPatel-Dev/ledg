@@ -15,6 +15,7 @@ import {
   Plus,
   Send,
   Sparkles,
+  Square,
   Volume2,
   VolumeX,
   X,
@@ -38,7 +39,7 @@ import {
 } from "@/lib/voice/speech";
 import { isRecordingSupported } from "@/lib/voice/recorder";
 
-import { VoiceOrb } from "./voice-orb";
+import { VoiceOrb, type VoiceOrbState } from "./voice-orb";
 
 interface VoiceSheetProps {
   open: boolean;
@@ -290,6 +291,19 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
   const showSlotAnswer = showAmount || showPayment;
   const showAdd =
     session.ready && (session.phase === "review" || session.phase === "error");
+  const orbState: VoiceOrbState =
+    session.phase === "review" && !session.ready ? "warning" : session.phase;
+
+  const stopLabel =
+    session.phase === "connecting"
+      ? "Cancel"
+      : session.phase === "listening"
+        ? "Stop listening"
+        : session.phase === "speaking"
+          ? "Stop speaking"
+          : session.phase === "thinking"
+            ? "Stop thinking"
+            : null;
 
   const statusText =
     session.phase === "connecting"
@@ -463,14 +477,6 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
                 {session.muted ? <VolumeX /> : <Volume2 />}
               </Button>
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onClose}
-              aria-label="Close Ledg AI"
-            >
-              <X />
-            </Button>
           </div>
         </div>
       ) : (
@@ -486,14 +492,6 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
           <Button variant="outline" size="sm" onClick={() => setTextMode(true)}>
             <Keyboard className="mr-1.5 size-4" />
             Type instead
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            aria-label="Close Ledg AI"
-          >
-            <X />
           </Button>
         </div>
       )}
@@ -511,7 +509,13 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
       onOpenChange={(next) => !next && onClose()}
       title="Ledg AI"
       description="Voice entry. Say what you spent, and I'll do the bookkeeping."
-      className="h-[88dvh]"
+      headerAction={
+        <Button variant="ghost" size="sm" onClick={onClose}>
+          <X className="size-4" />
+          Close
+        </Button>
+      }
+      fullScreen
       scrollClassName="flex min-h-0 flex-col overflow-hidden"
       footer={footer}
     >
@@ -580,7 +584,7 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
 
         <div className="flex shrink-0 flex-col items-center gap-2 pt-1">
           <VoiceOrb
-            phase={session.phase}
+            state={orbState}
             onTap={session.startListening}
             compact={Boolean(session.draft)}
           />
@@ -590,6 +594,12 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
               {subtext}
             </p>
           </div>
+          {stopLabel ? (
+            <Button variant="outline" size="sm" onClick={session.stop}>
+              <Square className="size-3 fill-current" />
+              {stopLabel}
+            </Button>
+          ) : null}
         </div>
 
         {session.phase === "error" && (

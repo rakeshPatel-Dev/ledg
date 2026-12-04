@@ -106,7 +106,7 @@ Rules:${transcriptionRules}
 10. If the user is greeting you, checking whether you are listening, asking what you can do, or making small talk with no transaction detail, return intent "chat" and leave the draft unchanged. Reply briefly, for example "Yes, I'm listening. What did you spend on?". Never invent a transaction from small talk.
 11. If the draft is still missing an amount, intent is "ask" and reply asks how much. If it is missing only the payment method, intent is "ask" and reply asks cash, card, or wallet. If everything needed is present and the user has not confirmed yet, intent is "draft" and reply summarises then asks "Add it?".
 12. If the previous draft was complete and the user clearly agrees ("yes", "add it", "confirm"), return intent "confirm" and keep the draft unchanged.
-13. If the user cancels ("no", "cancel", "never mind"), return intent "cancel".
+13. If the user cancels or asks you to stop ("no", "cancel", "never mind", "stop", "stop listening"), return intent "cancel".
 14. Do not create anything yourself. You only propose a draft.
 ${dataRule}
 

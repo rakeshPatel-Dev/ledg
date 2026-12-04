@@ -84,6 +84,12 @@
     --chart-3: oklch(0.55 0.12 260);
     --chart-4: oklch(0.56 0.19 27);
     --chart-5: oklch(0.65 0.11 320);
+    /* Voice orb state tones: a restrained journey from green to blue/plum. */
+    --orb-connect: oklch(0.54 0.11 190);
+    --orb-listen: oklch(0.57 0.16 165);
+    --orb-think: oklch(0.52 0.12 265);
+    --orb-speak: oklch(0.54 0.12 330);
+    --orb-save: oklch(0.5 0.12 235);
     --radius: 0.625rem;
     --sidebar: oklch(0.985 0.006 158);
     --sidebar-foreground: oklch(0.185 0.025 170);
@@ -152,6 +158,11 @@
     --chart-3: oklch(0.6 0.12 260);
     --chart-4: oklch(0.65 0.18 27);
     --chart-5: oklch(0.7 0.11 320);
+    --orb-connect: oklch(0.66 0.11 190);
+    --orb-listen: oklch(0.68 0.15 165);
+    --orb-think: oklch(0.64 0.12 265);
+    --orb-speak: oklch(0.66 0.12 330);
+    --orb-save: oklch(0.62 0.12 235);
     --sidebar: oklch(0.22 0.025 170);
     --sidebar-foreground: oklch(0.965 0.005 158);
     --sidebar-primary: oklch(0.65 0.14 158);
@@ -218,6 +229,72 @@
   }
   button {
     cursor: pointer;
+  }
+}
+
+@layer components {
+  .voice-orb {
+    --orb-size: 11rem;
+    --orb-coin: calc(var(--orb-size) * 0.72);
+    --orb-tone: var(--primary);
+    --orb-tone-top: color-mix(in oklch, var(--orb-tone), white 26%);
+    --orb-tone-bottom: color-mix(in oklch, var(--orb-tone), black 28%);
+    --orb-ink: var(--primary-foreground);
+    --orb-shadow:
+      inset 0 -10px 18px oklch(0 0 0 / 0.16), inset 0 1px 0 oklch(1 0 0 / 0.32),
+      0 1px 2px oklch(0.2 0.02 170 / 0.18),
+      0 10px 24px -10px color-mix(in oklch, var(--orb-tone) 36%, transparent);
+  }
+
+  .voice-orb[data-compact="true"] {
+    --orb-size: 7rem;
+  }
+
+  .voice-orb[data-state="idle"] {
+    --orb-tone: var(--primary);
+  }
+
+  .voice-orb[data-state="connecting"] {
+    --orb-tone: var(--orb-connect);
+  }
+
+  .voice-orb[data-state="listening"] {
+    --orb-tone: var(--orb-listen);
+  }
+
+  .voice-orb[data-state="thinking"] {
+    --orb-tone: var(--orb-think);
+  }
+
+  .voice-orb[data-state="speaking"] {
+    --orb-tone: var(--orb-speak);
+  }
+
+  .voice-orb[data-state="review"],
+  .voice-orb[data-state="done"] {
+    --orb-tone: var(--success);
+  }
+
+  .voice-orb[data-state="warning"] {
+    --orb-tone: var(--warning);
+    --orb-ink: oklch(0.24 0.04 70);
+  }
+
+  .voice-orb[data-state="saving"] {
+    --orb-tone: var(--orb-save);
+  }
+
+  .voice-orb[data-state="error"] {
+    --orb-tone: var(--destructive);
+    --orb-ink: var(--destructive-foreground);
+  }
+
+  .dark .voice-orb {
+    --orb-tone-top: color-mix(in oklch, var(--orb-tone), white 16%);
+    --orb-tone-bottom: color-mix(in oklch, var(--orb-tone), black 34%);
+    --orb-shadow:
+      inset 0 -10px 18px oklch(0 0 0 / 0.24), inset 0 1px 0 oklch(1 0 0 / 0.2),
+      0 1px 2px oklch(0 0 0 / 0.45), 0 10px 22px -12px oklch(0 0 0 / 0.8);
   }
 }
 

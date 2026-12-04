@@ -196,6 +196,10 @@ const NEGATIVE = new Set([
 const CONFIRM_PHRASE =
   /^(yes|yeah|yep|yup|ok|okay|sure|correct|right|of course|absolutely|definitely|for sure|perfect|great|sounds good)\b.*\b(add|save|confirm|do it|go ahead|log it|record it)\b/;
 
+/** An explicit request to end the voice session, not a transaction field. */
+const STOP_REQUEST_RE =
+  /\b(stop (it|listening|talking|yourself|now)|please stop|be quiet|shut up|that is enough|thats enough)\b/;
+
 const GREETING_RE = /^(hi|hello|hey|namaste|yo)\b/;
 const LISTENING_CHECK_RE =
   /\b(are you (there|listening|hearing)|can you hear me|do you hear me|you there|is this working|are you awake)\b/;
@@ -847,6 +851,7 @@ export function isBareNegative(transcript: string): boolean {
 export function isBareSlotAnswer(transcript: string): boolean {
   const text = normalize(transcript);
   if (isBareAffirmative(text) || NEGATIVE.has(text)) return true;
+  if (STOP_REQUEST_RE.test(text)) return true;
   if (/^\d+(?:\.\d{1,2})?$/.test(text)) return true;
   if (extractPayment(text)) return true;
   if (extractDate(text, todayKey())) return true;
@@ -910,6 +915,20 @@ export function parseWithRules(input: VoiceTurnInput): VoiceTurnResult {
   );
   const bareAffirmative = isBareAffirmative(text);
   const bareNegative = NEGATIVE.has(text) || /^(no|nope|nah)\b/.test(text);
+
+  // "Stop yourself" or "stop listening" ends the conversation even when no
+  // draft exists yet; it is never a note for a new transaction.
+  if (STOP_REQUEST_RE.test(text)) {
+    return {
+      reply: "Okay, stopping.",
+      intent: "cancel",
+      draft: previous ?? defaultDraft(today),
+      missing: previousMissing ?? [],
+      ready: previousReady,
+      confidence: 0.99,
+      provider: "rules",
+    };
+  }
 
   if (previous && previousReady && bareAffirmative && !hasStrongInfo) {
     return {

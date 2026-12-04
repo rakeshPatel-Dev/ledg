@@ -97,6 +97,14 @@ const LIVE_FINISH_TIMEOUT_MS = 5_000;
 // does not need a server deploy.
 const LIVE_ENABLED = import.meta.env.VITE_VOICE_LIVE !== "off";
 
+/** An explicit request to end the voice session, not a transaction note. */
+const STOP_REQUEST_RE =
+  /\b(stop (it|listening|talking|yourself|now)|please stop|be quiet|shut up|that is enough|thats enough)\b/;
+
+function isStopRequest(text: string): boolean {
+  return STOP_REQUEST_RE.test(text.toLowerCase().replace(/[^a-z0-9\s]/g, " "));
+}
+
 function emptyLiveTurn() {
   return { input: "", pushedUser: false, toolHandled: false };
 }
@@ -423,6 +431,21 @@ export function useVoiceSession({
     [clearListenTimer, setPhase]
   );
 
+  // A cancel or an explicit "stop" ends the conversation. Speak the goodbye,
+  // then close the sheet so the microphone cannot outlive the orb.
+  const endConversation = useCallback(
+    (message: string) => {
+      pushMessage({ role: "assistant", text: message });
+      setPhase("done");
+      speakThen(message, () => {
+        window.setTimeout(() => {
+          if (openRef.current) onCloseRef.current();
+        }, 350);
+      });
+    },
+    [pushMessage, setPhase, speakThen]
+  );
+
   const createFromDraft = useCallback(
     async (source: VoiceDraft) => {
       const amount = source.amount;
@@ -505,13 +528,7 @@ export function useVoiceSession({
       }
 
       if (result.intent === "cancel") {
-        pushMessage({ role: "assistant", text: result.reply });
-        setPhase("done");
-        speakThen(result.reply, () => {
-          window.setTimeout(() => {
-            if (openRef.current) onCloseRef.current();
-          }, 350);
-        });
+        endConversation(result.reply);
         return;
       }
 
@@ -545,6 +562,7 @@ export function useVoiceSession({
     [
       clearListenTimer,
       createFromDraft,
+      endConversation,
       pushMessage,
       scheduleListen,
       setPhase,
@@ -621,8 +639,7 @@ export function useVoiceSession({
       }
 
       if (last.action === "clear") {
-        pushMessage({ role: "assistant", text: "Okay, cleared." });
-        setPhase("idle");
+        endConversation("Okay, stopping.");
         return responses;
       }
 
@@ -656,6 +673,7 @@ export function useVoiceSession({
     [
       applyLiveToolOutcome,
       clearLiveFinishTimer,
+      endConversation,
       pushMessage,
       scheduleListen,
       setInterim,
@@ -681,6 +699,13 @@ export function useVoiceSession({
       setInterim("");
       liveTurnRef.current = emptyLiveTurn();
 
+      // The model occasionally answers "stop" as chat instead of calling
+      // clear_transaction_draft. Never leave the mic open after a stop request.
+      if (heard && isStopRequest(heard)) {
+        endConversation("Okay, stopping.");
+        return;
+      }
+
       const reply = info.output.trim();
       // Output transcription occasionally carries a stray symbol-only fragment
       // on a silent turn. Never turn that into a spoken sentence.
@@ -694,7 +719,14 @@ export function useVoiceSession({
       // No tool call and no words: if the mic is already open, keep it open.
       if (phaseRef.current !== "listening") scheduleListen(140);
     },
-    [clearLiveFinishTimer, pushMessage, scheduleListen, setInterim, speakThen]
+    [
+      clearLiveFinishTimer,
+      endConversation,
+      pushMessage,
+      scheduleListen,
+      setInterim,
+      speakThen,
+    ]
   );
 
   const handleLiveClose = useCallback(
@@ -1229,6 +1261,32 @@ export function useVoiceSession({
     beginListeningRef.current();
   }, [finishListening, resetSession]);
 
+  const stop = useCallback(() => {
+    if (!openRef.current) return;
+
+    // Invalidate every in-flight path: a late transcript, a live turn, or a
+    // queued spoken question must not reopen the mic or repaint the phase.
+    turnRef.current += 1;
+    speakTokenRef.current += 1;
+    clearListenTimer();
+    clearLiveFinishTimer();
+    stopListening();
+    stopLive();
+    cancelSpeech();
+    interimRef.current = "";
+    liveTurnRef.current = emptyLiveTurn();
+    setInterim("");
+    setSaveRequested(false);
+    setPhase(draftRef.current ? "review" : "idle");
+  }, [
+    clearListenTimer,
+    clearLiveFinishTimer,
+    setInterim,
+    setPhase,
+    stopListening,
+    stopLive,
+  ]);
+
   const confirm = useCallback(() => {
     if (!openRef.current) return;
     if (phaseRef.current === "saving") return;
@@ -1364,6 +1422,7 @@ export function useVoiceSession({
     muted,
     toggleMuted,
     startListening,
+    stop,
     sendText,
     confirm,
     retry,

@@ -13,6 +13,8 @@ interface SheetProps {
   children: ReactNode;
   /** Pinned below the scroll area, so the primary action is always visible. */
   footer?: ReactNode;
+  /** Edge-to-edge sheet with the full viewport height and no drag handle. */
+  fullScreen?: boolean;
   className?: string;
   scrollClassName?: string;
 }
@@ -25,6 +27,7 @@ export function Sheet({
   headerAction,
   children,
   footer,
+  fullScreen = false,
   className,
   scrollClassName,
 }: SheetProps) {
@@ -37,13 +40,17 @@ export function Sheet({
             <div
               className={cn(
                 "flex max-h-[88dvh] flex-col rounded-t-4xl border-t border-border/60 bg-[linear-gradient(180deg,var(--card-top),var(--card))] shadow-[inset_0_1px_0_oklch(1_0_0/0.6),0_-24px_60px_-24px_oklch(0.2_0.02_170/0.45)] outline-none dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.07),0_-24px_60px_-24px_oklch(0_0_0/0.8)]",
+                fullScreen &&
+                  "h-dvh max-h-dvh rounded-none border-0 pt-[max(0.5rem,env(safe-area-inset-top))] shadow-none dark:shadow-none",
                 className
               )}
             >
               {/* Drag handle */}
-              <div className="flex items-center justify-center pt-3 pb-1 shrink-0">
-                <div className="h-1.5 w-12 rounded-full bg-muted-foreground/25 shadow-[inset_0_1px_1px_oklch(0.2_0.02_170/0.18)]" />
-              </div>
+              {!fullScreen ? (
+                <div className="flex items-center justify-center pt-3 pb-1 shrink-0">
+                  <div className="h-1.5 w-12 rounded-full bg-muted-foreground/25 shadow-[inset_0_1px_1px_oklch(0.2_0.02_170/0.18)]" />
+                </div>
+              ) : null}
 
               {/* Title/description (shown or sr-only) */}
               {title || description || headerAction ? (

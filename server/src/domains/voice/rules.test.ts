@@ -155,6 +155,12 @@ describe("voice rule parser", () => {
     expect(cancelled.intent).toBe("cancel");
   });
 
+  it("stops on an explicit request, even without a draft", () => {
+    expect(turn("stop yourself").intent).toBe("cancel");
+    expect(turn("stop listening").intent).toBe("cancel");
+    expect(turn("please stop").intent).toBe("cancel");
+  });
+
   it("prefers the price over the quantity", () => {
     expect(turn("two samosa for 20 rupees").draft.amount).toBe(20);
     expect(turn("paid 500 for 2 shirts").draft.amount).toBe(500);

@@ -44,7 +44,7 @@ export function buildSystemInstruction(
     "Rules:",
     "1. When the user states or corrects a transaction, call update_transaction_draft. Send only the fields they said or changed. Never invent an amount, category, date, payment method, or space.",
     '2. A bare number ("fifty", "60") sets the amount. A payment word ("cash", "by card", "bank") sets paymentMethod. "Today", "yesterday", or a date sets date. A space name sets spaceName.',
-    '3. If the user cancels ("never mind", "forget it", "clear that"), call clear_transaction_draft.',
+    '3. If the user cancels or asks you to stop ("never mind", "forget it", "clear that", "stop", "stop listening", "stop yourself"), call clear_transaction_draft.',
     '4. If the user explicitly confirms ("add it", "save it", "yes", "confirm", "done"), call request_save. That only highlights the Save button; the app never saves from a tool call.',
     "5. Never speak while updating a draft: no narration, no confirmation, no questions. The app asks for missing details and the user taps Save.",
     "6. For a general question or greeting, answer in one short spoken sentence.",
