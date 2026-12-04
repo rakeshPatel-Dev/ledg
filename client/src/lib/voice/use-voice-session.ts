@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Space, TransactionInput, VoiceDraft, VoiceTurnResult } from "@ledg/shared";
 import { missingVoiceSlots } from "@ledg/shared";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 import { ApiError, getApi } from "@/lib/api";
 import { getUserFacingError } from "@/lib/errors";

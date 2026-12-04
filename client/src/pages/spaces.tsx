@@ -13,7 +13,7 @@ import {
   User,
 } from "lucide-react";
 import { SPACE_TYPES, spaceSchema, type Space, type SpaceType } from "@ledg/shared";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { motion } from "framer-motion";
 
 import { Card } from "@/components/ui/card";

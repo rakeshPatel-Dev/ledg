@@ -13,7 +13,7 @@ import {
   KeyRound,
   ChevronRight,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 import { Card } from "@/components/ui/card";
 import { UserAvatar } from "@/components/common/user-avatar";

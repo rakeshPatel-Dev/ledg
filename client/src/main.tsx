@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
+import "@cloudlet/toast/styles.css";
 import "./global.css";
 
 import App from "./app/App";

@@ -12,7 +12,7 @@ import {
   Clock,
   RotateCw,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { formatDistanceToNow } from "date-fns";
 
 import { Card } from "@/components/ui/card";

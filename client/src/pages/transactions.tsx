@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { DEFAULT_CURRENCY, type TransactionType, type Transaction } from "@ledg/shared";
 import { motion, AnimatePresence } from "framer-motion";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";

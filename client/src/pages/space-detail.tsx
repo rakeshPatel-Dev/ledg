@@ -25,7 +25,7 @@ import {
   UserShield,
 } from "lucide-react";
 import type { Transaction, TransactionType } from "@ledg/shared";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";

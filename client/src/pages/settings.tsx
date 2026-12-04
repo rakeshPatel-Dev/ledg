@@ -18,7 +18,7 @@ import {
   Check,
 } from "lucide-react";
 import { useNavigate, Link } from "react-router-dom";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 import { Card } from "@/components/ui/card";
 import { ErrorState } from "@/components/ui/error-state";

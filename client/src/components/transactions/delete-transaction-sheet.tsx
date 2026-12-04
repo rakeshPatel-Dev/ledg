@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Trash2, Loader2, X, HandCoins } from "lucide-react";
 import type { Transaction } from "@ledg/shared";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useNavigate } from "react-router-dom";
 
 import { DEFAULT_CURRENCY } from "@ledg/shared";

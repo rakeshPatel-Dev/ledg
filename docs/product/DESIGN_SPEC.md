@@ -347,9 +347,9 @@ Vertical stack: 56×56 `rounded-3xl bg-primary/10 text-primary ring-4 ring-prima
 - **Pagination:** "Page X of Y (N total)" caption + pill prev/next + numbered page pills, active `bg-primary text-primary-foreground`.
 - **Toggle switch:** `h-6 w-11 rounded-full` track (`bg-primary` on / `bg-muted-foreground/30` off) with white 16px knob translate-x (1→6). Focus ring visible.
 
-### 10.12 Toasts (sonner)
+### 10.12 Toasts (Cloudlet, bottom center)
 
-Success `Toast`, error `Toast`, and action-toasts ("Undo", "Cancel"/"Keep", "Delete") for non-destructive confirmations. Show spinner while pending mutations. Messages short and specific (see copy in §13).
+The stack sits bottom center above the bottom navigation. Success `Toast`, error `Toast`, and action-toasts ("Undo", "Delete") for non-destructive confirmations. Cloudlet supports one action per toast, so secondary Cancel/Keep buttons are not shown; swipe or the close control dismisses it. Show spinner while pending mutations. Messages short and specific (see copy in §13).
 
 ### 10.13 Swipe-to-delete transaction row
 
