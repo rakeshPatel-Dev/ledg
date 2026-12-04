@@ -1,9 +1,10 @@
 # Remaining Features Plan
 
 **Status:** Living document
-**Last reviewed:** 2026-11-01
+**Last reviewed:** 2026-11-01 (feature list); stack references updated 2026-12-04.
 **Scope:** Features and platform work still missing from the Ledg app.
-**Out of scope:** the database engine. `phases.md` records why we are staying on MongoDB.
+**Out of scope:** the database engine migration, which is complete — the app runs
+on Supabase Postgres/Auth. See `docs/plans/SUPABASE_POSTGRES_AUTH_MIGRATION_PLAN.md`.
 
 This file is the single source of truth for "what is left". The older product docs
 (`docs/product/PROPOSED_FEATURES.md`, `docs/product/PRD.md` §14, `docs/product/ANALYTICS_ROADMAP.md`)
@@ -40,7 +41,7 @@ Keep this list in mind so nothing below is built twice.
 | **Budget**         | Space-level monthly budget, spent-vs-budget bar on the spaces list and space detail                                                                                             |
 | **Notifications**  | In-app center, unread badge, preferences (`realtime` / `off`), invite + member events, spam suppression                                                                         |
 | **Auth & account** | Email/password, Google, email verification, password change, username system, profile, account deletion                                                                         |
-| **Performance**    | `$facet` dashboard/analytics, Redis dashboard cache with invalidation, auth cookie cache, Mongo pool tuning                                                                     |
+| **Performance**    | SQL dashboard/analytics aggregation, Redis dashboard cache with invalidation, Supabase JWT verification, Postgres pool tuning                                                   |
 | **Dev**            | `npm run seed` demo data across every feature                                                                                                                                   |
 
 ---
@@ -172,15 +173,14 @@ the next twenty, especially money math.
 
 - Vitest at the repo root, one config, workspace projects for `client` and `server`.
 - Priority coverage, in this order:
-  1. `analytics/service.ts` — `$facet` output vs a hand-computed reference
+  1. `analytics/service.ts` — SQL aggregation output vs a hand-computed reference
      (already done manually; make it a test).
   2. Dues settlement math — partial → partially_settled → settled, undo.
   3. Date/period boundaries — the UTC+05:45 cases that caused the earlier bug.
   4. Cache invalidation — a write drops `dash:v1:<userId>`.
-  5. Auth `customSession` fallback path.
-- GitHub Actions: `typecheck`, `lint`, `test` on PR.
-- `mongodb-memory-server` for repository/aggregation tests, or a `ledg_test` DB
-  on the local instance.
+  5. Auth JWT verification and first-sign-in profile bootstrap.
+- A `ledg_test` Postgres database via `TEST_DATABASE_URL` for
+  repository/aggregation tests.
 
 **Done when** a PR that breaks a dashboard total or a settlement fails CI.
 

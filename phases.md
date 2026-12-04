@@ -1,5 +1,9 @@
 # Performance Phases
 
+> Historical: this plan predates the Supabase Postgres cutover (Dec 2026). The
+> Mongo-specific measurements and recommendations below are kept for context;
+> the app now runs on Postgres.
+
 Goal: make the app feel fast **without** changing the database engine.
 
 Migration to PostgreSQL is explicitly **out of scope**. The measured problem is

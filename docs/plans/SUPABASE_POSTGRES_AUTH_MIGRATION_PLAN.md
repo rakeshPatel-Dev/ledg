@@ -1,8 +1,8 @@
 # Supabase Postgres + Auth Migration Plan
 
-Status: Phases 1–6 implemented; Phase 7 in progress (hosted project migrated; dashboard auth config and deploy pending)
-Date: 22 Nov 2026
-Branch: `feat/supabase-postgres`
+Status: Phases 1–6 implemented; Phase 7 cut over (production runs on Supabase; ops cleanup remains)
+Date: 22 Nov 2026 (cutover 4 Dec 2026)
+Branch: `main` (migration merged)
 Scope: replace MongoDB/Mongoose with Supabase Postgres (Drizzle) and replace
 better-auth with Supabase Auth.
 
@@ -242,12 +242,13 @@ for each row execute function public.handle_new_user();
 ### Phase 0 — Prep and guardrails (0.25–0.5 d)
 
 - [x] Create branch `feat/supabase-postgres`; keep `main` deployable.
-- [ ] Create Supabase projects: `ledg-dev` and `ledg-prod`.
+- [x] Create the Supabase project (`puhyhrirolcxymzgtoms`); it serves
+      production. Local dev uses a local Postgres instance.
 - [x] Enable `pg_cron` in the Supabase dashboard (no `citext`; emails and
       usernames are lowercased with check constraints). `0001_auth.sql` only
       schedules the TTL jobs when the extension already exists, so enable it
       before migrating or schedule the jobs afterward.
-- [ ] Collect `SUPABASE_URL`, anon key, service role key, `DATABASE_URL`
+- [x] Collect `SUPABASE_URL`, anon key, service role key, `DATABASE_URL`
       (pooler, `:6543`), `DIRECT_URL` (`:5432`).
 - [x] Add local dev path: `supabase start` (Postgres on `:54322`) or a Docker
       `postgres:16` container.
@@ -573,16 +574,21 @@ and in CI with no Mongo service.
 - [x] Apply migrations to the hosted project (`puhyhrirolcxymzgtoms`): 5
       migrations, 10 public tables, 47 indexes, both `auth.users` triggers,
       `pg_trgm` and `pg_cron` enabled, and both TTL jobs scheduled.
-- [ ] Apply migrations to `ledg-prod`.
-- [ ] Set prod env vars: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`,
+- [x] Apply the migrations to production; one hosted project serves prod (no
+      separate `ledg-prod` project).
+- [x] Set prod env vars: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`,
       `SUPABASE_ANON_KEY` (client), `SUPABASE_SERVICE_ROLE_KEY` (server),
-      `CORS_ORIGIN`, Resend SMTP settings.
-- [ ] Deploy API, then client.
-- [ ] Smoke test all 49 routes with a fresh account.
-- [ ] Verify Sentry is receiving events and logs are clean.
-- [ ] Remove `MONGODB_URI`, `MONGODB_DB_NAME`, `BETTER_AUTH_*` from all
-      environments.
-- [ ] Delete the Mongo Atlas cluster (no data to preserve).
+      `CORS_ORIGIN`, Resend SMTP settings. `DATABASE_URL` still holds the
+      direct URL; the server rewrites it to the pooler (`:6543`).
+- [x] Deploy API, then client.
+- [ ] Smoke test all 49 routes with a fresh account. Core flows pass (profile,
+      spaces, transactions, analytics, dues, notifications); full sweep pending.
+- [ ] Verify Sentry is receiving events and logs are clean (optional per
+      `.env.example`; not verified).
+- [ ] Remove `MONGODB_URI`, `MONGODB_DB_NAME`, `BETTER_AUTH_*` from Vercel
+      environments (still set; needs dashboard access).
+- [ ] Delete the Mongo Atlas cluster (no data to preserve; needs dashboard
+      access).
 - [x] Update `docs/architecture/ARCHITECTURE.md`,
       `docs/architecture/DATABASE_DESIGN.md`, `docs/architecture/API_DESIGN.md`,
       and `docs/README.md`.
@@ -591,17 +597,15 @@ and in CI with no Mongo service.
       returns nothing. Historical notes in `docs/quality/` and `phases.md` are
       left as-is; the migration plan necessarily names the old stack.
 
-**Hosted project status:** the server boots against the hosted database,
-`/health` reports Postgres, the JWKS endpoint returns an ES256 key, the Google
-provider is enabled, the secret key authenticates admin calls, and the client
-has the project's publishable key in `client/.env.local`. A browser smoke test
-persisted `sb-puhyhrirolcxymzgtoms-auth-token`, loaded `/api/v1/me/profile`,
-and bootstrapped a username plus default space. The client now fails loudly
-when `VITE_SUPABASE_URL` or `VITE_SUPABASE_ANON_KEY` is missing instead of
-falling back to an invalid key, and Google sign-in from `http://localhost:5173`
-is confirmed working end-to-end. Before production auth, add the production
-origins to the redirect allow list and configure SMTP/email templates; the
-service key must never reach the browser.
+**Production status (4 Dec 2026):** the API and client are deployed from
+`main` (`5fd2b48`) and `/health` reports `{"status":"ok","db":{"postgres":true}}`.
+Production smoke tests with a disposable account passed for profile, spaces,
+transaction create/list, analytics, dues, and notifications. The hosted project
+(`puhyhrirolcxymzgtoms`) is the production project; local dev uses a local
+Postgres instance. Google sign-in needs a re-check: the exposed session and
+OAuth tokens were revoked during the cutover, so sign in again and remove Ledg
+from the Google account. Remaining ops cleanup is listed above (full route
+sweep, Sentry, Vercel Mongo env vars, Atlas cluster).
 
 **Done when:** prod runs entirely on Supabase, all smoke tests pass, and the
 Mongo cluster is gone.
