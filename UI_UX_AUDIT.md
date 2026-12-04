@@ -2,16 +2,16 @@
 
 **A user-centred review of the Ledg web app: what works, what gets in the way, and what to fix first.**
 
-|                           |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Review date**           | 4 November 2026                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| **Product**               | Ledg, personal finance and shared-expense tracker                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| **Surfaces reviewed**     | Home, Add/Edit transaction, Activity, Insights, Spaces, Space detail, Members, Dues, Create due, Due detail, Settle due, Settings, Profile, Notifications, Welcome, Sign in, Sign up, Invite                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| **Viewports**             | 390 × 844 (primary mobile), 360 × 640 (small Android), 1280 × 900 (desktop)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| **Themes**                | Light and dark                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| **Data**                  | Seeded review account with 3 spaces, 58 transactions, 5 dues, notifications and pending invitations                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| **Method**                | Full walkthrough of the running app with realistic data, paired with a screen-by-screen review of the rendered interface, copy and interaction behaviour, then source verification of every data and state claim                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| **Implementation status** | ✅ Items 1 (“Make the money truthful”), 2 (“Make failure visible”), 3 (“Make the common path short”) and 4 (“Make navigation honest”) of the priority list are implemented as of 7 November 2026. ✅ The accessibility set (Acc1–Acc10), the invite redirect (S1), keyboard space cards (S2), personal-space persistence (T4), import undo (T5) and reduced-motion defaults (Set2) are also implemented. ◐ Some lower-priority findings remain open, notably the desktop layout (V1/N4), the Settings IA (Set1), notification-centre refinements and full colour-semantics consistency (Acc8/D6); route-change announcements are still missing. |
+|                           |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Review date**           | 4 November 2026                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **Product**               | Ledg, personal finance and shared-expense tracker                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **Surfaces reviewed**     | Home, Add/Edit transaction, Activity, Insights, Spaces, Space detail, Members, Dues, Create due, Due detail, Settle due, Settings, Profile, Notifications, Welcome, Sign in, Sign up, Invite                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **Viewports**             | 390 × 844 (primary mobile), 360 × 640 (small Android), 1280 × 900 (desktop)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Themes**                | Light and dark                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| **Data**                  | Seeded review account with 3 spaces, 58 transactions, 5 dues, notifications and pending invitations                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| **Method**                | Full walkthrough of the running app with realistic data, paired with a screen-by-screen review of the rendered interface, copy and interaction behaviour, then source verification of every data and state claim                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **Implementation status** | ✅ Priority groups 1–4 are implemented as of 4 December 2026. ✅ The invite redirect (S1), keyboard space cards (S2), personal-space persistence (T4), import undo (T5), reduced-motion defaults (Set2), forgot-password (Set4) and accessibility items Acc1–Acc7 and Acc9 are also implemented. ✅ Newly verified: safe space deletion (T6), dues links (T7/D7), due editing and deletion (D2/D8), honest due-date copy (D5), visible Home row actions (H4), custom-range defaults (I1), directional deltas (I2), invitation outcomes (S5) and the motion/invite/due copy fixes (C7–C9). ◐ Still open or partial: desktop layout (V1/N4), Settings IA (Set1), notification centre (Not1–Not3), colour semantics (Acc8/D6), page headers (V5), tiny type (V3), motion restraint (V4), destructive-action undo (E6) and route announcements (Acc10). Other lower-priority findings remain marked ◐ or — below. |
 
 ---
 
@@ -42,6 +42,8 @@
 ---
 
 ## 1. Executive summary
+
+**Status update, 4 December 2026:** the findings below preserve the original review. Each finding now carries a current status; several issues described here have since been fixed, and the remaining open items are summarised in the implementation-status row above.
 
 Ledg has a clear point of view. The green identity is confident, the rounded cards feel friendly, and the model of personal spaces, shared spaces and dues is more thoughtful than most expense trackers. The first impression is strong: this feels designed rather than assembled.
 
@@ -102,7 +104,7 @@ The review covered:
 
 | Marker | Meaning                                                  |
 | ------ | -------------------------------------------------------- |
-| ✅     | Fixed in the working tree as of 7 November 2026          |
+| ✅     | Fixed in the working tree as of 4 December 2026          |
 | ◐      | Partly fixed; the remaining work is noted in the finding |
 | —      | Open                                                     |
 
@@ -123,21 +125,21 @@ The table below is the short version. Every row is expanded later.
 | 1   | **Critical** | ✅ Lending and borrowing are written into the ledger as expense and income | Dues, Home, Insights                 | Every spending, income, budget and savings number becomes untrustworthy |
 | 2   | **Critical** | ✅ Failed requests render as Rs. 0 or an empty state, not an error         | Home, Insights, Spaces, Space detail | The user believes their money disappeared, or that they have none       |
 | 3   | **High**     | ✅ “+ New space…” inside the transaction sheet discards the form           | Add transaction                      | Loses typed data and interrupts the most common task                    |
-| 4   | **High**     | The primary action sits below a long scroll in the add sheet               | Add transaction                      | Adds friction to every single entry                                     |
-| 5   | **High**     | A signed-out invitee loses the invitation after sign-in or sign-up         | Invite, Sign in, Sign up             | Blocks the shared-space onboarding path                                 |
+| 4   | **High**     | ✅ The primary action sits below a long scroll in the add sheet            | Add transaction                      | Adds friction to every single entry                                     |
+| 5   | **High**     | ✅ A signed-out invitee loses the invitation after sign-in or sign-up      | Invite, Sign in, Sign up             | Blocks the shared-space onboarding path                                 |
 | 6   | **High**     | ✅ Dues was not reachable from every tab and had no active state           | Navigation                           | A headline feature is effectively hidden                                |
 | 7   | **High**     | ✅ The global “+” adds to Personal, even while viewing another space       | Space detail, Navigation             | Transactions land in the wrong space                                    |
-| 8   | **High**     | Primary and hero text fail contrast; nav labels are 8.8 px                 | Accessibility                        | Core labels are hard to read for low-vision users                       |
-| 9   | **High**     | Space cards are mouse-only; swipe-to-delete has no keyboard path           | Spaces, Activity                     | Keyboard and switch users cannot open or delete                         |
+| 8   | **High**     | ✅ Primary and hero text fail contrast; nav labels are 8.8 px              | Accessibility                        | Core labels are hard to read for low-vision users                       |
+| 9   | **High**     | ✅ Space cards are mouse-only; swipe-to-delete has no keyboard path        | Spaces, Activity                     | Keyboard and switch users cannot open or delete                         |
 | 10  | **High**     | ✅ “Total Balance” has no definition and ignores money owed                | Home                                 | The headline number is not a balance of anything recognisable           |
-| 11  | **High**     | Motion defaults to Full and ignores the OS reduced-motion setting          | Settings, Accessibility              | Motion-sensitive users are exposed before they can opt out              |
-| 12  | **High**     | “Invitations sent” is shown even when invites fail                         | Create space                         | The user believes people were invited when they were not                |
-| 13  | **High**     | The default Personal space reappears after deletion                        | Spaces                               | The user cannot remove a space they deleted                             |
-| 14  | **High**     | Bulk import has no undo                                                    | Import                               | One mistaken file can create dozens of records with no rollback         |
-| 15  | **Medium**   | Expense decreases show a green upward arrow                                | Insights                             | A correct number is read as the opposite trend                          |
+| 11  | **High**     | ✅ Motion defaults to Full and ignores the OS reduced-motion setting       | Settings, Accessibility              | Motion-sensitive users are exposed before they can opt out              |
+| 12  | **High**     | ✅ “Invitations sent” is shown even when invites fail                      | Create space                         | The user believes people were invited when they were not                |
+| 13  | **High**     | ✅ The default Personal space reappears after deletion                     | Spaces                               | The user cannot remove a space they deleted                             |
+| 14  | **High**     | ✅ Bulk import has no undo                                                 | Import                               | One mistaken file can create dozens of records with no rollback         |
+| 15  | **Medium**   | ✅ Expense decreases show a green upward arrow                             | Insights                             | A correct number is read as the opposite trend                          |
 | 16  | **Medium**   | Desktop is a 448 px phone column in a 1280 px canvas                       | Layout                               | The app looks unfinished on laptop and tablet                           |
-| 17  | **Medium**   | Custom range opens on a single day and often empties the page              | Insights                             | The user thinks there is no data                                        |
-| 18  | **Medium**   | Validation is delivered as a toast, not beside the field                   | Add/Edit, Auth                       | Errors are easy to miss and hard to correct                             |
+| 17  | **Medium**   | ✅ Custom range opens on a single day and often empties the page           | Insights                             | The user thinks there is no data                                        |
+| 18  | **Medium**   | ✅ Validation is delivered as a toast, not beside the field                | Add/Edit, Auth                       | Errors are easy to miss and hard to correct                             |
 
 ### The order to fix things
 
@@ -145,7 +147,7 @@ The table below is the short version. Every row is expanded later.
 2. ✅ **Make failure visible.** Add error states with retry to every query-backed screen. Never substitute zero for unknown.
 3. ✅ **Make the common path short.** Sticky primary action in the add sheet, no data-losing branch, inline validation, and a visible delete alternative.
 4. ✅ **Make navigation honest.** Keep the original four-cell bar and central “+”, put Settings, Insights and Dues behind a “…” More sheet, give every route an active state, and make “+” context-aware.
-5. **Make it accessible.** Fix contrast, label sizes, keyboard access, reduced motion and tap targets.
+5. ◐ **Make it accessible.** Contrast, label sizes, keyboard access, reduced motion and tap targets are fixed. Remaining: colour-only cues (Acc8) and route-change announcements (Acc10).
 6. **Then polish.** Desktop layout, copy, empty states, animation restraint.
 
 ---
@@ -246,9 +248,11 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 ---
 
-### T6 · Deleting a shared space is permanent for everyone, with a light confirmation
+### ✅ T6 · Deleting a shared space is permanent for everyone, with a light confirmation
 
 **Severity:** High · **Screen:** Space detail, Spaces
+
+**Status:** ✅ Fixed — the trash icon is gone from space cards, so deletion now lives inside the space detail. The confirmation requires typing the space name, spells out how many transactions and members are affected, and offers “Export CSV first” before the destructive action.
 
 **What the user sees.** A trash icon on the space card or “Delete Space” in the overflow menu. The confirmation sheet explains that the shared space and all transactions will be removed for all members (`client/src/pages/spaces.tsx:722-730`). The confirm button is a normal destructive button; there is no typing of the space name and no second factor.
 
@@ -260,11 +264,11 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 ---
 
-### ◐ T7 · Dues-linked transactions are invisible as dues in Activity
+### ✅ T7 · Dues-linked transactions are invisible as dues in Activity
 
 **Severity:** Medium · **Screens:** Activity, Dues detail
 
-**Status:** ◐ Partly fixed — Activity shows “Loan in” / “Loan out” with a Loan badge. Editing warns that the due will not be updated, and deleting is blocked with a “Go to Dues” action (also enforced server-side). Still open: a direct link to the due and a list of linked ledger entries in due detail.
+**Status:** ✅ Fixed — Activity shows “Loan in” / “Loan out” with a Due chip that opens the linked due. Editing warns that the due will not be updated, and deleting is blocked with a “Go to Dues” action (also enforced server-side). Due detail lists every linked ledger entry, including the opening entry and each settlement.
 
 **What the user sees.** A transaction row with the category “Due paid” or “Due received”, a note such as “Lent to Anita Gurung”, and no link back to the due. The due detail sheet shows the principal, settlements and remaining amount, but not the ledger entries it created. Nothing in Activity says “this came from a due” beyond the category name.
 
@@ -458,9 +462,11 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 ---
 
-### H4 · Recent activity inherits the hidden swipe-to-delete gesture
+### ✅ H4 · Recent activity inherits the hidden swipe-to-delete gesture
 
 **Severity:** Medium · **Screen:** Home
+
+**Status:** ✅ Fixed — recent-activity rows now show the same visible “…” actions button as Activity, opening Edit and Delete. Swipe remains an optional shortcut rather than the only path.
 
 **What the user sees.** The “Recent activity” list uses the same swipeable rows as Activity. A horizontal swipe reveals a red delete panel; a tap opens the edit sheet. There is no visible menu, trash icon or hint.
 
@@ -740,9 +746,11 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 ## 9. Insights
 
-### I1 · “Custom” opens on a single day and often empties the page
+### ✅ I1 · “Custom” opens on a single day and often empties the page
 
 **Severity:** Medium · **Screen:** Insights
+
+**Status:** ✅ Fixed — the custom range now defaults to the start of the current month through today, so selecting it no longer collapses the page to one day. The panel labels a single-day range, keeps From and To ordered, and offers “Reset to today”.
 
 **What the user sees.** The period selector includes “Custom”. Selecting it reveals From and To date pickers, both initialised to today (`client/src/pages/analytics.tsx:124-127`). The summary immediately queries that single day. If there are no transactions today, the page shows “No data for this period”. The card does say “Viewing single day”, but the user has to notice it.
 
@@ -754,9 +762,11 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 ---
 
-### I2 · Expense decreases show a green upward arrow
+### ✅ I2 · Expense decreases show a green upward arrow
 
 **Severity:** High · **Screen:** Insights
+
+**Status:** ✅ Fixed — the arrow now follows the numeric direction (down for a decrease, up for an increase) while colour follows whether that direction is good for the metric. The badge also carries an aria-label such as “Down 12 percent”.
 
 **What the user sees.** The Expenses card shows a delta badge. When spending falls 10% versus last month, the badge is green and uses `TrendingUp`; when spending rises, it is red and uses `TrendingDown` (`client/src/pages/analytics.tsx:40-57`). The arrow direction encodes “good/bad”, not “up/down”.
 
@@ -830,9 +840,11 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 ---
 
-### D2 · A due cannot be edited
+### ✅ D2 · A due cannot be edited
 
 **Severity:** High · **Screen:** Due detail
+
+**Status:** ✅ Fixed — “Edit due” opens the create-due sheet in edit mode with the counterparty, amount, dates and note prefilled. Changing the principal after a settlement shows a remaining-amount warning before saving.
 
 **What the user sees.** The due detail sheet offers “Record Settlement”, “Undo” on each settlement, and “Delete Due” (only when there are no settlements). There is no Edit button. To fix a typo in the person’s name, the amount, the date or the note, the user must delete the due and create it again.
 
@@ -844,9 +856,11 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 ---
 
-### D3 · The floating buttons cover content and detach on desktop
+### ✅ D3 · The floating buttons cover content and detach on desktop
 
 **Severity:** Medium · **Screens:** Dues, desktop
+
+**Status:** ✅ Fixed — the two floating pills are gone. On Dues, the centre “+” opens the create-due sheet with the direction toggle inside, so no action floats over the list.
 
 **What the user sees.** Two stacked pills, “I Borrowed” and “I Lent”, fixed at `bottom-24 right-5`. On mobile they sit above the bottom nav and can cover the last due card or the empty-state buttons. On desktop they stay at the viewport’s right edge, far from the centred app column.
 
@@ -858,9 +872,11 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 ---
 
-### D4 · Person grouping merges different people with the same name
+### ✅ D4 · Person grouping merges different people with the same name
 
 **Severity:** Medium · **Screen:** Dues
+
+**Status:** ✅ Fixed — grouping now uses a stable counterparty key: linked user first, then normalised phone, then name. When two groups share a name, each header shows a phone suffix to tell them apart.
 
 **What the user sees.** The “group by person” view keys groups by `counterparty.name.toLowerCase().trim()` (`client/src/pages/dues.tsx:107-123`). Two different people both named “Anita” become one group, with combined totals and a single collapse state.
 
@@ -872,9 +888,11 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 ---
 
-### D5 · “Set a repayment reminder” does not set a reminder
+### ✅ D5 · “Set a repayment reminder” does not set a reminder
 
 **Severity:** Medium · **Screen:** Create due
+
+**Status:** ✅ Fixed — the field is now labelled “Due Date (optional)” with the placeholder “When should it be repaid?”, and the helper says overdue dues are flagged on Home and Dues while Ledg does not send reminders yet.
 
 **What the user sees.** The Due Date picker placeholder says “Set a repayment reminder” (`client/src/components/dues/create-due-sheet.tsx:340`). The date is saved and used to mark the due overdue, but no notification or email is scheduled. The only reminder is the red overdue banner on the Dues page and the Home badge.
 
@@ -900,9 +918,11 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 ---
 
-### D7 · The due detail does not show linked ledger entries
+### ✅ D7 · The due detail does not show linked ledger entries
 
 **Severity:** Medium · **Screen:** Due detail
+
+**Status:** ✅ Fixed — due detail has a “Linked ledger entries” section that lists the opening entry and each settlement with amount, date and note. The delete confirmation counts the settlements and linked entries that will be removed.
 
 **What the user sees.** Principal, settled amount, remaining, progress, settlement history and notes. No section for the expense/income transactions that were created when the due was opened or settled.
 
@@ -914,9 +934,11 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 ---
 
-### D8 · A partially settled due cannot be deleted or corrected
+### ✅ D8 · A partially settled due cannot be deleted or corrected
 
 **Severity:** Medium · **Screen:** Due detail
+
+**Status:** ✅ Fixed — Delete Due is available even after settlements. The confirmation names how many settlements and linked ledger entries will be removed, warns when the due is in a shared space, and then performs the deletion.
 
 **What the user sees.** “Delete Due” is only rendered when the due is open and has no settlements (`client/src/components/dues/due-detail-sheet.tsx:332-345`). Once a partial settlement exists, the only path is to undo every settlement, then delete, then recreate. The server also rejects deletion with a conflict error.
 
@@ -950,7 +972,7 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 **Severity:** High · **Screen:** Spaces
 
-**Status:** ✅ Fixed — each space card now contains a full-card “Open [space]” button in the tab order with a visible focus ring. Edit and delete remain separate sibling buttons, so the keyboard order is open → edit → delete and no action is nested.
+**Status:** ✅ Fixed — each space card now contains a full-card “Open [space]” button in the tab order with a visible focus ring. Edit remains a separate sibling button, so the keyboard order is open → edit and no action is nested. Delete moved into the space detail.
 
 **What the user sees.** Each space is a `<Card>` with `onClick`, `cursor-pointer`, and a `focus-visible` ring class, but no `role`, `tabIndex`, `onKeyDown` or anchor. It is not in the tab order. The edit and delete buttons inside the card are focusable, but the card itself is not.
 
@@ -976,9 +998,11 @@ Across all time the entries may cancel, but monthly and period views do not. A u
 
 ---
 
-### S4 · Deleting Personal recreates it
+### ✅ S4 · Deleting Personal recreates it
 
 **Severity:** High · **Screen:** Spaces
+
+**Status:** ✅ Fixed — see T4. Personal is created once with the account, not on every spaces fetch, so deleting it now sticks.
 
 See T4. The behaviour is especially visible here because the Spaces list is where the delete happens and where the card returns.
 
@@ -986,9 +1010,11 @@ See T4. The behaviour is especially visible here because the Spaces list is wher
 
 ---
 
-### S5 · “Invitations sent” is shown even when invites fail
+### ✅ S5 · “Invitations sent” is shown even when invites fail
 
 **Severity:** High · **Screen:** Create space, Members
+
+**Status:** ✅ Fixed — the client reads the per-identifier invitation result. Success reports how many were sent, a mixed result names the failed identifiers, and a space with no successful invitations no longer claims any were sent.
 
 **What the user sees.** The create-space form collects up to 10 invitee identifiers. On success, the toast always says “Space created and invitations sent!” if any identifiers were entered (`client/src/pages/spaces.tsx:218-231`). The server returns an `invitations` array with `status: "invited" | "failed"` and an error per identifier (`server/src/domains/spaces/service.ts:30-62`), but the client ignores it.
 
@@ -1000,9 +1026,11 @@ See T4. The behaviour is especially visible here because the Spaces list is wher
 
 ---
 
-### S6 · The bottom-nav “+” files the transaction in Personal
+### ✅ S6 · The bottom-nav “+” files the transaction in Personal
 
 **Severity:** High · **Screens:** Space detail
+
+**Status:** ✅ Fixed — see N2. The global “+” reads the route, preselects and locks the current space, and opens due creation on Dues.
 
 See N2. The space detail page has its own “Add transaction” button that correctly locks the space (`client/src/pages/space-detail.tsx:708-720`), but the global “+” remains visible and does the wrong thing.
 
@@ -1026,9 +1054,11 @@ See N2. The space detail page has its own “Add transaction” button that corr
 
 ---
 
-### S8 · A delete icon sits on every space card
+### ✅ S8 · A delete icon sits on every space card
 
 **Severity:** Medium · **Screen:** Spaces
+
+**Status:** ✅ Fixed — the trash icon is gone from the cards. Cards keep only a full-size Edit control, and deleting a space now happens inside the space detail behind the typed confirmation.
 
 **What the user sees.** Every card shows a pencil and a trash icon in the top-right, even before the user opens the card. The icons are small (roughly 28–32 px) and close together.
 
@@ -1040,9 +1070,11 @@ See N2. The space detail page has its own “Add transaction” button that corr
 
 ---
 
-### S9 · The invite error message is broken
+### ◐ S9 · The invite error message is broken
 
 **Severity:** Medium · **Screen:** Invite
+
+**Status:** ◐ Partly fixed — the copy is now a complete sentence and the screen offers “Try again”. Still open: the signed-out “Go to Home” action still targets a protected route, which redirects to Welcome instead of offering “Sign in” and “Go to Welcome”.
 
 **What the user sees.** An invalid or expired invite shows the title “Invitation Expired or Invalid” and a description that can read: “This invitation link is invalid, expired, or has already been used not found”. The last two words are concatenated from a server error and a fallback string.
 
@@ -1114,9 +1146,11 @@ See N2. The space detail page has its own “Add transaction” button that corr
 
 ---
 
-### Set4 · There is no “Forgot password?” on sign-in
+### ✅ Set4 · There is no “Forgot password?” on sign-in
 
 **Severity:** High · **Screen:** Sign in
+
+**Status:** ✅ Fixed — sign-in has a “Forgot password?” link to a reset-request page, and the reset link opens a dedicated new-password page. The confirmation does not reveal whether the email exists.
 
 **What the user sees.** Email, password, “Sign in”, “Continue with Google”, and a link to sign up. No “Forgot password?”, no reset link, no support contact. The only recovery path is to remember the password or use Google.
 
@@ -1186,9 +1220,11 @@ See N2. The space detail page has its own “Add transaction” button that corr
 
 ## 13. Notifications and feedback
 
-### Not1 · The badge double-counts pending invitations
+### ◐ Not1 · The badge double-counts pending invitations
 
 **Severity:** Medium · **Screen:** Header, Notifications
+
+**Status:** ◐ Partly fixed — a pending invitation that already has an unread invitation notification is no longer counted twice. Still open: the visible badge still adds unread notifications and pending invitations, so it does not match the “Unread” count inside the sheet.
 
 **What the user sees.** The bell badge count is `unread notifications + pending invitations` (`client/src/components/notifications/notification-center.tsx:110`). The aria-label separately says “X unread, Y pending invitations”, but the visible badge is a single number. A user with 2 unread notifications and 1 pending invite sees “3”.
 
@@ -1324,7 +1360,7 @@ See Set2. The default is Full, and Framer Motion animations are not covered by t
 
 **Severity:** Medium · **Screens:** Dues, Spaces, Notifications, Activity
 
-**Status:** ✅ Fixed — the Dues search and view toggles are now 40 px visuals with a 44 px hit area, space edit/delete controls are 40 px with a 44 px hit area, notification bells are 44 px, pagination links are at least 44 × 40 px, the header Dues pill is at least 44 px tall, and every bottom-nav cell is at least 44 px tall. The Dues filter chips were re-padded so all four fit at 360 px.
+**Status:** ✅ Fixed — the Dues search and view toggles are now 40 px visuals with a 44 px hit area, the space edit control is 40 px with a 44 px hit area, notification bells are 44 px, pagination links are at least 44 × 40 px, the header Dues pill is at least 44 px tall, and every bottom-nav cell is at least 44 px tall. The Dues filter chips were re-padded so all four fit at 360 px.
 
 **What the user sees.** The Dues view toggle buttons are `size-7` (28 px). The Dues search toggle is `size-8` (32 px). Space card edit/delete icons are roughly 28–32 px. The pagination links are small. The bottom-nav labels sit in a 44 px-ish row but the actual link area is compact.
 
@@ -1412,9 +1448,11 @@ See N4. The app is a 448 px column at every width. The visual identity is strong
 
 ---
 
-### V2 · Dark mode is a palette swap, not a designed theme
+### ✅ V2 · Dark mode is a palette swap, not a designed theme
 
 **Severity:** Medium · **Screens:** Home, Dues, sheets
+
+**Status:** ✅ Fixed — the dark hero now uses a deep-green gradient with light emerald-tinted text, and its tiles use dark translucent surfaces. Light mode keeps the brand-green hero with darker tiles. Both were checked at 390 and 360 px.
 
 **What the user sees.** The dark palette is coherent for cards and text, but the hero remains bright green, the glass effects become dark-on-dark, and some translucent overlays lose their separation. The result is readable in most places but visually uneven.
 
@@ -1426,9 +1464,11 @@ See N4. The app is a 448 px column at every width. The visual identity is strong
 
 ---
 
-### V3 · Tiny type is used for real information
+### ◐ V3 · Tiny type is used for real information
 
 **Severity:** Medium · **Screens:** All
+
+**Status:** ◐ Partly fixed — bottom-nav labels are now 12 px and the 8.8 px nav labels are gone. Still open: category labels, badges and several secondary labels remain around 10 px, below the recommended 12 px floor.
 
 **What the user sees.** Bottom-nav labels 8.8 px; category labels 10.4 px; dues badges 8.8 px; “this month” 10.4 px; many secondary labels 10–11 px. These are not decorative; they carry meaning.
 
@@ -1440,9 +1480,11 @@ See N4. The app is a 448 px column at every width. The visual identity is strong
 
 ---
 
-### V4 · Animation is decorative and sometimes distracting
+### ◐ V4 · Animation is decorative and sometimes distracting
 
 **Severity:** Medium · **Screens:** All
+
+**Status:** ◐ Partly fixed — motion now defaults to the OS setting, so reduced-motion users are covered before they open Settings. Still open: page fade transitions, staggered entrances and other decorative motion remain for users who allow animation.
 
 **What the user sees.** Page fade transitions, staggered card entrances, spring hover/tap on cards and buttons, a pulsing ring around the central “+”, a pulsing overdue badge, animated progress bars and layout animations on the bottom nav. The cumulative effect is lively but busy for a finance app.
 
@@ -1454,9 +1496,11 @@ See N4. The app is a 448 px column at every width. The visual identity is strong
 
 ---
 
-### V5 · Page headers are inconsistent
+### ◐ V5 · Page headers are inconsistent
 
 **Severity:** Low · **Screens:** Home, Activity, Insights, Spaces, Dues, Settings
+
+**Status:** ◐ Partly fixed — Activity, Insights and other screens now share a `PageHeader`, so their title and subtitle structure matches. Still open: Settings is still titled “You” and Dues keeps its custom hero, so the app has not settled on one header pattern.
 
 **What the user sees.** Home has a greeting header with avatar, Dues pill and bell. Activity and Insights have plain `<h1>` titles. Spaces has a title plus a “New space” button. Dues has a custom hero with “Dues & Loans”. Settings says “You”. Profile has a back arrow.
 
@@ -1538,9 +1582,11 @@ See Set1. “You” is a profile label, not a settings label.
 
 ---
 
-### C7 · “Full Motion” is ambiguous
+### ✅ C7 · “Full Motion” is ambiguous
 
 **Severity:** Low · **Screen:** Settings → Motion
+
+**Status:** ✅ Fixed — the options now read “All animations”, “Reduced animations” and “Match my device”, each with a one-line description, and “Match my device” is the default.
 
 **What the user sees.** Options “Full Motion”, “Reduced Motion”, “System”. “Full” sounds like the recommended default; “System” sounds technical.
 
@@ -1552,9 +1598,11 @@ See Set1. “You” is a profile label, not a settings label.
 
 ---
 
-### C8 · The invite error is ungrammatical
+### ✅ C8 · The invite error is ungrammatical
 
 **Severity:** Medium · **Screen:** Invite
+
+**Status:** ✅ Fixed — the error now reads “This invitation link is invalid, has expired, or was already used. Ask the sender for a new invitation.” Both the API error and the fallback use complete sentences.
 
 See S9. “This invitation link is invalid, expired, or has already been used not found” is a concatenation bug.
 
@@ -1562,9 +1610,11 @@ See S9. “This invitation link is invalid, expired, or has already been used no
 
 ---
 
-### C9 · “Set a repayment reminder” promises a reminder
+### ✅ C9 · “Set a repayment reminder” promises a reminder
 
 **Severity:** Medium · **Screen:** Create due
+
+**Status:** ✅ Fixed — the field is now “Due Date (optional)” and the helper explicitly says Ledg does not send reminders yet.
 
 See D5.
 
@@ -1668,9 +1718,11 @@ See T3. This is the most important state bug in the app. Every query-backed scre
 
 ---
 
-### E6 · Success feedback for destructive actions is transient
+### ◐ E6 · Success feedback for destructive actions is transient
 
 **Severity:** Medium · **Screens:** Activity, Spaces, Dues
+
+**Status:** ◐ Partly fixed — deleting a transaction now offers Undo from the confirmation toast, and space deletion uses a typed confirmation. Still open: space and due deletions confirm only through transient toasts, with no undo or persistent inline confirmation.
 
 **What the user sees.** “Transaction deleted”, “Deleted ‘Personal’”, “Due deleted” appear as toasts that disappear. There is no undo (except settlement undo), no persistent confirmation, and no way to verify the deletion after the toast is gone.
 
@@ -1694,7 +1746,7 @@ It is easy to write an audit that only lists problems. Ledg has real strengths, 
 - **Space filters and budget bars.** “All / Personal / Shared” with counts, plus a monthly budget bar with an over-budget state, gives shared spaces a sense of progress.
 - **The invite preview.** Showing the space, inviter, invited email and expiry before accepting is a strong trust pattern. The email-mismatch warning is especially good.
 - **Import preview.** File name, date range, row count, skipped-row errors and a duplicate toggle are exactly the right things to show before a bulk write. The result summary is clear.
-- **Theme and motion settings exist.** Offering light/dark/system and full/reduced/system is more than many apps do. The implementation needs to default to system, but the controls are there.
+- **Theme and motion settings exist.** Offering light/dark/system and full/reduced/system is more than many apps do, and motion now defaults to the device setting.
 - **Accessibility basics in places.** Icon-only buttons generally have `aria-label`s, the sheet uses a real dialog title, the amount field has an `sr-only` label, and some focus-visible rings are defined.
 - **Skeletons and empty states.** Most screens have a loading state and a written empty state, even if they are inconsistent. The app rarely shows a blank white screen.
 - **Haptics on the central “+”.** A small touch that makes the primary action feel physical on supported devices.
@@ -1739,10 +1791,10 @@ The roadmap is ordered by user risk, not by engineering convenience.
 **Goal:** The app feels finished on every device and in every state.
 
 16. **Desktop layout (N4/V1).** Sidebar or top nav, wider content, multi-column Home/Insights, dialogs instead of bottom sheets.
-17. **Settings IA (Set1).** Rename to Settings, group Account/Preferences/Data/Legal, add password reset and terms consent.
-18. **Dues editing and reminders (D2/D5).** Edit due, real reminders, linked transaction view.
+17. **Settings IA (Set1/Set6).** Rename to Settings, group Account/Preferences/Data/Legal, and add terms consent (password reset is done).
+18. ✅ **Dues editing and due dates (D2/D5/D7).** Edit due, honest due-date copy and a linked ledger view are implemented.
 19. **Activity filters and bulk actions (Act2/Act5).** Date, category, payment method, bulk delete.
-20. **Insights clarity (I2/I3/I4).** Directional deltas, negative savings, currency formatting.
+20. ◐ **Insights clarity (I3/I4).** Directional deltas (I2) are fixed; negative savings and currency-formatted copy remain.
 21. **Notification centre (Not1–Not3).** Separate badge counts, detail view, per-item dismiss.
 22. **Currency setting (T8).** Locale default and a single formatter.
 23. **Copy and empty-state pass (Section 16/17).** One vocabulary, one header pattern, one loading pattern.
@@ -1838,6 +1890,8 @@ Run 5–8 sessions with people who track expenses, including at least two who us
 | Terms        | `/terms`         | `client/src/pages/terms-of-service.tsx` |
 
 ### Key source references
+
+These references describe the code as reviewed on 4 November 2026. Many findings since marked ✅ have moved or been rewritten; use each finding’s status line for current behaviour.
 
 | Area                             | File and lines                                                                 | What it shows                                                        |
 | -------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
