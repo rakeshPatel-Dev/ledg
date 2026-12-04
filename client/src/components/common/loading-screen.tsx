@@ -67,7 +67,7 @@ export function LoadingScreen() {
             className="pointer-events-none absolute inset-x-4 -bottom-2 h-4 rounded-full bg-[radial-gradient(closest-side,oklch(0_0_0/0.28),transparent)] blur-md dark:bg-[radial-gradient(closest-side,oklch(0_0_0/0.55),transparent)]"
           />
 
-          <div className="relative overflow-hidden rounded-4xl border border-white/15 bg-linear-to-br from-primary via-primary to-[oklch(0.44_0.14_158)] shadow-[inset_0_1px_0_oklch(1_0_0/0.25),inset_0_-1px_0_oklch(0_0_0/0.08)] dark:border-white/10 dark:from-[oklch(0.30_0.075_158)] dark:via-[oklch(0.26_0.065_158)] dark:to-[oklch(0.22_0.055_158)] dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.12),inset_0_-1px_0_oklch(0_0_0/0.3)]">
+          <div className="relative overflow-hidden rounded-3xl border border-white/15 bg-linear-to-br from-primary via-primary to-[oklch(0.44_0.14_158)] shadow-[inset_0_1px_0_oklch(1_0_0/0.25),inset_0_-1px_0_oklch(0_0_0/0.08)] dark:border-white/10 dark:from-[oklch(0.30_0.075_158)] dark:via-[oklch(0.26_0.065_158)] dark:to-[oklch(0.22_0.055_158)] dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.12),inset_0_-1px_0_oklch(0_0_0/0.3)]">
             {/* Top light-catch */}
             <span
               aria-hidden="true"

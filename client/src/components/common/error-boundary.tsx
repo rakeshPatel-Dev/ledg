@@ -31,7 +31,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
       return (
         <div className="flex min-h-dvh items-center justify-center p-6">
-          <Card className="max-w-sm space-y-4 rounded-4xl p-6 text-center">
+          <Card className="max-w-sm space-y-4 rounded-3xl p-6 text-center">
             <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
               <AlertTriangle className="size-6" />
             </span>

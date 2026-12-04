@@ -25,7 +25,7 @@ export function RecurringCard({ groups }: RecurringCardProps) {
         </h2>
       </div>
 
-      <Card className="overflow-hidden rounded-4xl p-0">
+      <Card className="overflow-hidden rounded-3xl p-0">
         {/* Summary header */}
         <div className="flex items-center justify-between border-b border-border/40 px-4 py-3">
           <p className="text-xs text-muted-foreground">

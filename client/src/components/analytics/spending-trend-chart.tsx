@@ -104,7 +104,7 @@ export function SpendingTrendChart({ points, granularity }: SpendingTrendChartPr
       <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
         Spending trend
       </h2>
-      <Card className="rounded-4xl p-5">
+      <Card className="rounded-3xl p-5">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="flex size-8 items-center justify-center rounded-xl bg-primary/10 text-primary">

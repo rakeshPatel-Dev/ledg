@@ -500,7 +500,7 @@ export function TransactionForm({ spaces }: TransactionFormProps) {
           <div>
             <div
               className={cn(
-                "rounded-4xl bg-muted/70 p-5 transition-shadow",
+                "rounded-3xl bg-muted/70 p-5 transition-shadow",
                 fieldErrors.amount &&
                   "ring-2 ring-destructive/60 ring-offset-2 ring-offset-card"
               )}

@@ -324,7 +324,7 @@ export function BottomNav() {
         title="More"
         description="Settings, insights, and dues."
       >
-        <Card padded={false} className="rounded-4xl p-1.5">
+        <Card padded={false} className="rounded-3xl p-1.5">
           {MORE_ITEMS.map((item, index) => {
             const Icon = item.icon;
             const showDueBadge = item.to === "/dues" && overdueCount > 0;
@@ -335,7 +335,7 @@ export function BottomNav() {
                 <Link
                   to={item.to}
                   onClick={() => setMoreOpen(false)}
-                  className="flex items-center gap-3 rounded-3xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+                  className="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
                 >
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                     <Icon className="size-5" />

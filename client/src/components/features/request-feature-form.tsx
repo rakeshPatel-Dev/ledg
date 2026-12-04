@@ -31,7 +31,7 @@ export function RequestFeatureForm() {
 
   if (state.succeeded) {
     return (
-      <Card className="flex flex-col items-center gap-4 rounded-4xl p-8 text-center">
+      <Card className="flex flex-col items-center gap-4 rounded-3xl p-8 text-center">
         <span className="flex size-16 items-center justify-center rounded-3xl bg-success/15 text-success">
           <CheckCircle2 className="size-8" />
         </span>
@@ -59,7 +59,7 @@ export function RequestFeatureForm() {
   }
 
   return (
-    <Card className="rounded-4xl p-5">
+    <Card className="rounded-3xl p-5">
       <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
         <div className="flex items-start gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">

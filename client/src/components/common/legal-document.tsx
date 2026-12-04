@@ -141,7 +141,7 @@ const SectionBody = ({ section }: { section: LegalSection }) => {
 
 const SectionCard = ({ section }: { section: LegalSection }) => {
   return (
-    <Card className="group rounded-4xl border-border/50 bg-card/50 p-7 shadow-sm transition-all duration-300 hover:border-primary/20 hover:bg-card/80 hover:shadow-lg">
+    <Card className="group rounded-3xl border-border/50 bg-card/50 p-7 shadow-sm transition-all duration-300 hover:border-primary/20 hover:bg-card/80 hover:shadow-lg">
       <div className="flex items-start gap-4">
         <SectionIcon id={section.id} />
         <h2 className="flex-1 pt-0.5 text-base font-semibold tracking-tight text-foreground">
@@ -191,7 +191,7 @@ const DeletionRequestCard = ({
   const mailtoHref = `mailto:${contactEmail}?subject=${encodeURIComponent(deletionSubject)}`;
 
   return (
-    <Card className="relative overflow-hidden rounded-4xl border-primary/30 bg-linear-to-br from-primary/5 via-primary/3 to-transparent p-8 shadow-xl shadow-primary/5">
+    <Card className="relative overflow-hidden rounded-3xl border-primary/30 bg-linear-to-br from-primary/5 via-primary/3 to-transparent p-8 shadow-xl shadow-primary/5">
       <div className="absolute -right-20 -top-20 size-56 rounded-full bg-primary/5 blur-3xl" />
       <div className="absolute -bottom-20 -left-20 size-56 rounded-full bg-primary/5 blur-3xl" />
 

@@ -31,7 +31,7 @@ export function DuesSummaryCard({ className }: DuesSummaryCardProps) {
 
   if (isError) {
     return (
-      <Card className="rounded-4xl border border-border/60 p-2">
+      <Card className="rounded-3xl border border-border/60 p-2">
         <ErrorState
           contained={false}
           className="py-4"
@@ -55,12 +55,12 @@ export function DuesSummaryCard({ className }: DuesSummaryCardProps) {
       {/* Layered sheet underneath — depth via stacking, not shadow */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-5 -bottom-2 h-8 rounded-b-4xl border border-border/40 bg-card/60"
+        className="pointer-events-none absolute inset-x-5 -bottom-2 h-8 rounded-b-3xl border border-border/40 bg-card/60"
       />
 
       <Link
         to="/dues"
-        className="group relative block overflow-hidden rounded-4xl border border-border/70 bg-card transition-[border-color,transform] duration-200 hover:border-border active:translate-y-px"
+        className="group relative block overflow-hidden rounded-3xl border border-border/70 bg-card transition-[border-color,transform] duration-200 hover:border-border active:translate-y-px"
       >
         {/* Top inner highlight — reads like a light-catch edge */}
         <span
@@ -99,7 +99,7 @@ export function DuesSummaryCard({ className }: DuesSummaryCardProps) {
           {/* Stats grid */}
           <div className="grid grid-cols-2 gap-3">
             {/* Receivable — emerald identity */}
-            <div className="rounded-3xl border border-emerald-500/20 bg-gradient-to-b from-emerald-500/[0.07] to-emerald-500/[0.02] p-4 shadow-[inset_0_1px_0_oklch(1_0_0/0.6)] dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.06)]">
+            <div className="rounded-2xl border border-emerald-500/20 bg-gradient-to-b from-emerald-500/[0.07] to-emerald-500/[0.02] p-4 shadow-[inset_0_1px_0_oklch(1_0_0/0.6)] dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.06)]">
               <div className="mb-2 flex items-center gap-2">
                 <div className="flex size-5 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shadow-[inset_0_1px_0_oklch(1_0_0/0.4)]">
                   <ArrowUpRight className="size-3" />
@@ -114,7 +114,7 @@ export function DuesSummaryCard({ className }: DuesSummaryCardProps) {
             </div>
 
             {/* Payable — amber identity */}
-            <div className="rounded-3xl border border-amber-500/20 bg-gradient-to-b from-amber-500/[0.07] to-amber-500/[0.02] p-4 shadow-[inset_0_1px_0_oklch(1_0_0/0.6)] dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.06)]">
+            <div className="rounded-2xl border border-amber-500/20 bg-gradient-to-b from-amber-500/[0.07] to-amber-500/[0.02] p-4 shadow-[inset_0_1px_0_oklch(1_0_0/0.6)] dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.06)]">
               <div className="mb-2 flex items-center gap-2">
                 <div className="flex size-5 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 shadow-[inset_0_1px_0_oklch(1_0_0/0.4)]">
                   <ArrowDownLeft className="size-3" />

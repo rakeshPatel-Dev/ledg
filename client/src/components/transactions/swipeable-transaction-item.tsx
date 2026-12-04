@@ -33,11 +33,11 @@ export function SwipeableTransactionItem({
   const canOpenActions = canEdit || canDelete;
 
   return (
-    <div className="relative overflow-hidden rounded-3xl">
+    <div className="relative overflow-hidden rounded-2xl">
       {canDelete && (
         <motion.div
           style={{ opacity: deleteOpacity }}
-          className="absolute inset-0 flex items-center rounded-3xl bg-destructive"
+          className="absolute inset-0 flex items-center rounded-2xl bg-destructive"
         >
           <span className="ml-5 flex size-10 items-center justify-center rounded-2xl text-destructive-foreground">
             <Trash2 className="size-5" />
