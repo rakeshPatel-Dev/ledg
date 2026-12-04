@@ -341,7 +341,7 @@ export default function TransactionsPage() {
         </FadeInItem>
       ) : groups.length === 0 ? (
         <FadeInItem>
-          <Card className="rounded-4xl p-2 border border-border/60">
+          <Card className="rounded-3xl p-2 border border-border/60">
             <EmptyState
               icon={
                 hasActiveFilters ? (

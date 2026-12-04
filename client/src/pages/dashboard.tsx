@@ -181,15 +181,15 @@ export default function DashboardPage() {
       {isPending ? (
         <FadeInItem>
           <div className="flex flex-col gap-3">
-            <Skeleton className="h-28 w-full rounded-4xl" />
-            <Skeleton className="h-40 w-full rounded-4xl" />
+            <Skeleton className="h-28 w-full rounded-3xl" />
+            <Skeleton className="h-40 w-full rounded-3xl" />
           </div>
         </FadeInItem>
       ) : null}
 
       {isAllEmpty ? (
         <FadeInItem>
-          <Card className="rounded-4xl border border-border/60 p-2">
+          <Card className="rounded-3xl border border-border/60 p-2">
             <EmptyState
               icon={<ReceiptText className="size-7" />}
               title="Nothing tracked yet"
@@ -251,7 +251,7 @@ export default function DashboardPage() {
                 })}
               </Card>
             ) : (
-              <Card className="rounded-4xl border border-border/60 p-2">
+              <Card className="rounded-3xl border border-border/60 p-2">
                 <EmptyState
                   icon={<ReceiptText className="size-7" />}
                   title={tab === "income" ? "No income tracked" : "No expenses tracked"}
@@ -300,7 +300,7 @@ export default function DashboardPage() {
                   <Card
                     key={item.method}
                     className={cn(
-                      "flex flex-col gap-2 rounded-4xl border-border/60 p-4",
+                      "flex flex-col gap-2 rounded-3xl border-border/60 p-4",
                       "transition-colors hover:border-border"
                     )}
                   >
@@ -379,7 +379,7 @@ export default function DashboardPage() {
 
       {!isPending && (data?.transactionCount ?? 0) > 0 && (
         <FadeInItem>
-          <section className="flex items-center gap-3 rounded-4xl border border-border/60 bg-card p-4">
+          <section className="flex items-center gap-3 rounded-3xl border border-border/60 bg-card p-4">
             <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-border/60 bg-muted text-muted-foreground">
               <TrendingUp className="size-5" />
             </span>

@@ -104,7 +104,7 @@ export default function InvitePage() {
   if (isLoading || !isLoaded) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center p-4">
-        <Card className="flex w-full max-w-md flex-col items-center gap-4 rounded-4xl p-8 border border-border/60 text-center">
+        <Card className="flex w-full max-w-md flex-col items-center gap-4 rounded-3xl p-8 border border-border/60 text-center">
           <Skeleton className="size-16 rounded-3xl" />
           <Skeleton className="h-6 w-48 rounded-full" />
           <Skeleton className="h-4 w-64 rounded-full" />
@@ -117,7 +117,7 @@ export default function InvitePage() {
   if (isError || !preview) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center p-4">
-        <Card className="flex w-full max-w-md flex-col rounded-4xl p-8 border border-border/60 text-center shadow-lg">
+        <Card className="flex w-full max-w-md flex-col rounded-3xl p-8 border border-border/60 text-center shadow-lg">
           <EmptyState
             icon={<AlertCircle className="size-8 text-rose-500" />}
             title="Invitation expired or invalid"
@@ -153,7 +153,7 @@ export default function InvitePage() {
         <AppLogo />
       </div>
 
-      <Card className="flex w-full max-w-md flex-col rounded-4xl p-7 border border-border/60 bg-card/85 backdrop-blur-2xl shadow-xl shadow-black/10">
+      <Card className="flex w-full max-w-md flex-col rounded-3xl p-7 border border-border/60 bg-card/85 backdrop-blur-2xl shadow-xl shadow-black/10">
         <div className="flex flex-col items-center text-center gap-3">
           <div className="flex size-16 items-center justify-center rounded-3xl bg-primary/10 text-primary shadow-inner">
             <Users className="size-8" />

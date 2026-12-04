@@ -130,7 +130,7 @@ export default function SettingsPage() {
       <Link to="/profile" className="block group">
         <Card
           variant="raised"
-          className="flex items-center justify-between gap-4 border border-border/60 rounded-4xl p-5 transition-all group-hover:border-primary/25 active:scale-[0.99] cursor-pointer"
+          className="flex items-center justify-between gap-4 border border-border/60 rounded-3xl p-5 transition-all group-hover:border-primary/25 active:scale-[0.99] cursor-pointer"
         >
           <div className="flex items-center gap-4 min-w-0">
             <UserAvatar
@@ -165,11 +165,11 @@ export default function SettingsPage() {
         <h2 className="px-1 text-[0.68rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
           Preferences
         </h2>
-        <Card className="rounded-4xl p-1.5">
+        <Card className="rounded-3xl p-1.5">
           <button
             type="button"
             onClick={() => setThemeSheetOpen(true)}
-            className="flex w-full items-center gap-3 rounded-3xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
           >
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               {theme === "dark" ? (
@@ -194,7 +194,7 @@ export default function SettingsPage() {
           <button
             type="button"
             onClick={() => setMotionSheetOpen(true)}
-            className="flex w-full items-center gap-3 rounded-3xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
           >
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <Activity className="size-5" />
@@ -213,7 +213,7 @@ export default function SettingsPage() {
           <button
             type="button"
             onClick={() => setNotifSheetOpen(true)}
-            className="flex w-full items-center gap-3 rounded-3xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
           >
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <Bell className="size-5" />
@@ -238,11 +238,11 @@ export default function SettingsPage() {
         <h2 className="px-1 text-[0.68rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
           Feedback & Requests
         </h2>
-        <Card className="rounded-4xl p-1.5">
+        <Card className="rounded-3xl p-1.5">
           <button
             type="button"
             onClick={() => setRequestSheetOpen(true)}
-            className="flex w-full items-center gap-3 rounded-3xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
           >
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <Sparkles className="size-5" />
@@ -264,7 +264,7 @@ export default function SettingsPage() {
           Data & Backup
         </h2>
         {dataError ? (
-          <Card className="rounded-4xl border border-border/60 p-2">
+          <Card className="rounded-3xl border border-border/60 p-2">
             <ErrorState
               contained={false}
               className="py-4"
@@ -276,7 +276,7 @@ export default function SettingsPage() {
             />
           </Card>
         ) : null}
-        <Card className="rounded-4xl p-1.5">
+        <Card className="rounded-3xl p-1.5">
           <button
             type="button"
             disabled={dataLoading || Boolean(dataError)}
@@ -284,7 +284,7 @@ export default function SettingsPage() {
               exportTransactionsToCSV(transactions, spaces, "ledg-transactions.csv");
               toast.success(`Exported ${transactions.length} transactions to CSV`);
             }}
-            className="flex w-full items-center gap-3 rounded-3xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <Download className="size-5" />
@@ -309,7 +309,7 @@ export default function SettingsPage() {
               exportTransactionsToJSON(transactions, spaces, "ledg-backup.json");
               toast.success("Full backup file downloaded");
             }}
-            className="flex w-full items-center gap-3 rounded-3xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <Database className="size-5" />
@@ -328,7 +328,7 @@ export default function SettingsPage() {
           <button
             type="button"
             onClick={() => setImportSheetOpen(true)}
-            className="flex w-full items-center gap-3 rounded-3xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99] cursor-pointer"
+            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99] cursor-pointer"
           >
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <Upload className="size-5" />
@@ -349,7 +349,7 @@ export default function SettingsPage() {
         <h2 className="px-1 text-[0.68rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
           Legal
         </h2>
-        <Card className="rounded-4xl p-1.5">
+        <Card className="rounded-3xl p-1.5">
           {[
             {
               to: "/privacy",
@@ -368,7 +368,7 @@ export default function SettingsPage() {
               {i > 0 && <div className="mx-4 my-1 h-px bg-border/60" />}
               <Link
                 to={item.to}
-                className="flex w-full items-center gap-3 rounded-3xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+                className="flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
               >
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                   <item.icon className="size-5" />

@@ -247,8 +247,8 @@ export default function AnalyticsPage() {
       <div className="flex flex-col gap-5">
         <Skeleton className="h-8 w-32" />
         <Skeleton className="h-10 w-full rounded-2xl" />
-        <Skeleton className="h-32 w-full rounded-4xl" />
-        <Skeleton className="h-48 w-full rounded-4xl" />
+        <Skeleton className="h-32 w-full rounded-3xl" />
+        <Skeleton className="h-48 w-full rounded-3xl" />
       </div>
     );
   }
@@ -395,7 +395,7 @@ export default function AnalyticsPage() {
 
       {/* ── Empty state for no transactions in selected period ── */}
       {transactionCount === 0 ? (
-        <Card className="rounded-4xl p-2 border border-border/60">
+        <Card className="rounded-3xl p-2 border border-border/60">
           <EmptyState
             icon={<PieChart className="size-7" />}
             title="No data for this period"
@@ -408,7 +408,7 @@ export default function AnalyticsPage() {
           <section className="grid grid-cols-2 gap-3">
             <Card
               variant="raised"
-              className="relative flex flex-col gap-2 overflow-hidden rounded-4xl p-5"
+              className="relative flex flex-col gap-2 overflow-hidden rounded-3xl p-5"
             >
               <span className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-linear-to-b from-success/10 to-transparent" />
               <span className="relative flex size-10 items-center justify-center rounded-2xl bg-success/12 text-success ring-1 ring-success/20 ring-inset shadow-xs">
@@ -431,7 +431,7 @@ export default function AnalyticsPage() {
             </Card>
             <Card
               variant="raised"
-              className="relative flex flex-col gap-2 overflow-hidden rounded-4xl p-5"
+              className="relative flex flex-col gap-2 overflow-hidden rounded-3xl p-5"
             >
               <span className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-linear-to-b from-destructive/10 to-transparent" />
               <span className="relative flex size-10 items-center justify-center rounded-2xl bg-destructive/12 text-destructive ring-1 ring-destructive/20 ring-inset shadow-xs">
@@ -455,7 +455,7 @@ export default function AnalyticsPage() {
           </section>
 
           {/* ── Savings rate ring ── */}
-          <Card variant="raised" className="rounded-4xl p-5">
+          <Card variant="raised" className="rounded-3xl p-5">
             <div className="flex items-center justify-between">
               <div>
                 <p
@@ -673,7 +673,7 @@ export default function AnalyticsPage() {
           {recurringQ.isError ? (
             <ErrorState
               contained={false}
-              className="rounded-4xl border border-border/60 py-4"
+              className="rounded-3xl border border-border/60 py-4"
               title="Couldn't load recurring transactions"
               description="The rest of this page is unaffected."
               error={recurringQ.error}

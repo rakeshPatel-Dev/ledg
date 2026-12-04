@@ -245,7 +245,7 @@ export default function ProfilePage() {
         <FadeInItem>
           <Card
             variant="raised"
-            className="flex flex-col items-center text-center gap-3 rounded-4xl p-6 relative overflow-hidden"
+            className="flex flex-col items-center text-center gap-3 rounded-3xl p-6 relative overflow-hidden"
           >
             <UserAvatar
               user={{ name: displayName, image: profileData?.image ?? user?.image }}
@@ -288,7 +288,7 @@ export default function ProfilePage() {
           <button
             type="button"
             onClick={() => setPersonalInfoOpen(true)}
-            className="flex items-center gap-3 w-full rounded-4xl border border-border/60 bg-card p-4 surface-card transition-all hover:border-primary/20 active:scale-[0.99] text-left"
+            className="flex items-center gap-3 w-full rounded-3xl border border-border/60 bg-card p-4 surface-card transition-all hover:border-primary/20 active:scale-[0.99] text-left"
           >
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <UserRound className="size-5" />
@@ -309,7 +309,7 @@ export default function ProfilePage() {
             <button
               type="button"
               onClick={() => setSecurityOpen(true)}
-              className="flex items-center gap-3 w-full rounded-4xl border border-border/60 bg-card p-4 surface-card transition-all hover:border-primary/20 active:scale-[0.99] text-left"
+              className="flex items-center gap-3 w-full rounded-3xl border border-border/60 bg-card p-4 surface-card transition-all hover:border-primary/20 active:scale-[0.99] text-left"
             >
               <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                 <Lock className="size-5" />
@@ -331,7 +331,7 @@ export default function ProfilePage() {
             <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-destructive flex items-center gap-1.5">
               <Trash2 className="size-3.5" /> Danger Zone
             </h2>
-            <Card className="rounded-4xl p-5 border-destructive/20 bg-destructive/5 space-y-3">
+            <Card className="rounded-3xl p-5 border-destructive/20 bg-destructive/5 space-y-3">
               <div>
                 <h3 className="text-sm font-bold text-destructive">Delete Account</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">

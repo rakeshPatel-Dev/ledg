@@ -309,7 +309,7 @@ export default function SpacesPage() {
       {isLoading ? (
         <div className="grid gap-3">
           {[0, 1].map((i) => (
-            <Skeleton key={i} className="h-28 w-full rounded-4xl" />
+            <Skeleton key={i} className="h-28 w-full rounded-3xl" />
           ))}
         </div>
       ) : isError ? (
@@ -328,7 +328,7 @@ export default function SpacesPage() {
             <FadeInItem>
               <ErrorState
                 contained={false}
-                className="rounded-4xl border border-border/60 py-4"
+                className="rounded-3xl border border-border/60 py-4"
                 title="Couldn't load balances"
                 description="Your spaces are shown, but balances, transaction counts and budgets are unavailable."
                 error={analytics.error}
@@ -340,7 +340,7 @@ export default function SpacesPage() {
 
           {!filteredSpaces || filteredSpaces.length === 0 ? (
             <FadeInItem>
-              <Card className="rounded-4xl p-2 border border-border/60">
+              <Card className="rounded-3xl p-2 border border-border/60">
                 <EmptyState
                   icon={<Wallet className="size-7" />}
                   title={
@@ -401,7 +401,7 @@ export default function SpacesPage() {
                       <Card
                         variant="raised"
                         className={cn(
-                          "relative flex flex-col rounded-4xl p-4 cursor-pointer hover:border-primary/25",
+                          "relative flex flex-col rounded-3xl p-4 cursor-pointer hover:border-primary/25",
                           space.isShared &&
                             "border-primary/20 bg-primary/2 dark:bg-primary/5"
                         )}
@@ -410,7 +410,7 @@ export default function SpacesPage() {
                           type="button"
                           aria-label={`Open ${space.name}`}
                           onClick={() => handleSpaceClick(space)}
-                          className="absolute inset-0 z-0 rounded-4xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                          className="absolute inset-0 z-0 rounded-3xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                         />
                         <div className="pointer-events-none relative z-10 flex w-full flex-col">
                           <div className="flex items-center gap-3 w-full">

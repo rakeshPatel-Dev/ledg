@@ -424,7 +424,7 @@ export default function SpaceDetailPage() {
     return (
       <div className="flex flex-col gap-4">
         <Skeleton className="h-10 w-32 rounded-full" />
-        <Skeleton className="h-44 w-full rounded-4xl" />
+        <Skeleton className="h-44 w-full rounded-3xl" />
         <Skeleton className="h-12 w-full rounded-2xl" />
         <Skeleton className="h-32 w-full rounded-3xl" />
       </div>
@@ -596,7 +596,7 @@ export default function SpaceDetailPage() {
       <FadeInItem>
         <Card
           variant="raised"
-          className="flex flex-col gap-4 rounded-4xl p-5 relative overflow-hidden"
+          className="flex flex-col gap-4 rounded-3xl p-5 relative overflow-hidden"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -798,7 +798,7 @@ export default function SpaceDetailPage() {
         </FadeInItem>
       ) : filteredTransactions.length === 0 ? (
         <FadeInItem>
-          <Card className="rounded-4xl p-2 border border-border/60">
+          <Card className="rounded-3xl p-2 border border-border/60">
             <EmptyState
               icon={
                 search || typeFilter !== "all" ? (

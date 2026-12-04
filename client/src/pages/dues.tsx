@@ -387,7 +387,7 @@ export default function DuesPage() {
               <motion.div
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="mt-3 flex items-center gap-2 rounded-4xl bg-red-950/35 border border-red-950/30 px-3.5 py-2.5 dark:bg-red-500/20 dark:border-red-400/20"
+                className="mt-3 flex items-center gap-2 rounded-3xl bg-red-950/35 border border-red-950/30 px-3.5 py-2.5 dark:bg-red-500/20 dark:border-red-400/20"
               >
                 <AlertTriangle className="size-4 text-red-50 shrink-0 dark:text-red-100" />
                 <span className="text-xs font-semibold text-red-50 dark:text-red-100">
@@ -490,7 +490,7 @@ export default function DuesPage() {
           </FadeInItem>
         ) : filteredDues.length === 0 ? (
           <FadeInItem>
-            <div className="mx-1 mt-4 rounded-4xl border border-dashed border-border/70 py-14 text-center">
+            <div className="mx-1 mt-4 rounded-3xl border border-dashed border-border/70 py-14 text-center">
               <EmptyState
                 icon={<HandCoins className="size-8 text-muted-foreground/60" />}
                 title={
@@ -543,7 +543,7 @@ export default function DuesPage() {
 
               return (
                 <FadeInItem key={group.key}>
-                  <div className="overflow-hidden rounded-4xl border border-border/70 bg-card surface-raised">
+                  <div className="overflow-hidden rounded-3xl border border-border/70 bg-card surface-raised">
                     {/* Person header */}
                     <button
                       type="button"
@@ -661,7 +661,7 @@ export default function DuesPage() {
           <FadeInStagger className="flex flex-col gap-2.5">
             {filteredDues.map((due) => (
               <FadeInItem key={due.id}>
-                <div className="rounded-4xl border border-border/70 bg-card surface-raised overflow-hidden">
+                <div className="rounded-3xl border border-border/70 bg-card surface-raised overflow-hidden">
                   <DueRow
                     due={due}
                     onSettle={() => handleOpenSettle(due)}
