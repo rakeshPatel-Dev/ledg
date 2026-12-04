@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
+import { resolveDatabaseUrl } from "./connection-string.js";
 import * as schema from "./schema.js";
 
 /**
@@ -11,7 +12,7 @@ import * as schema from "./schema.js";
  */
 function resolveConnectionString(): string {
   const url = process.env.DATABASE_URL;
-  if (url) return url;
+  if (url) return resolveDatabaseUrl(url);
 
   if (process.env.NODE_ENV === "production") {
     throw new Error("DATABASE_URL is required in production");
