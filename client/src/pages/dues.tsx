@@ -269,20 +269,20 @@ export default function DuesPage() {
     <FadeInStagger className="flex flex-col min-h-screen pb-28">
       {/* ── Hero ── */}
       <FadeInItem>
-        <section className="relative -mx-5 overflow-hidden rounded-b-[2.5rem] bg-linear-to-br from-primary via-primary to-[oklch(0.44_0.14_158)] px-5 pb-7 pt-4 text-primary-foreground shadow-[inset_0_1px_0_oklch(1_0_0/0.16),0_18px_40px_-18px_color-mix(in_oklch,var(--primary)_50%,transparent)] before:pointer-events-none before:absolute before:inset-0 before:hero-glow after:pointer-events-none after:absolute after:inset-0 after:ledger-lines after:opacity-45 dark:from-[oklch(0.30_0.075_158)] dark:via-[oklch(0.26_0.065_158)] dark:to-[oklch(0.22_0.055_158)] dark:text-emerald-50 dark:shadow-black/30">
+        <section className="relative overflow-hidden rounded-[28px] bg-[linear-gradient(155deg,oklch(0.36_0.055_165)_0%,oklch(0.30_0.05_165)_52%,oklch(0.25_0.045_165)_100%)] px-5 pb-6 pt-4 text-primary-foreground [--primary-foreground:oklch(0.965_0.012_95)] shadow-[inset_0_1px_0_oklch(1_0_0/0.16),0_22px_44px_-24px_oklch(0.26_0.05_165/55%)] dark:bg-[linear-gradient(155deg,oklch(0.30_0.04_165)_0%,oklch(0.25_0.035_165)_52%,oklch(0.21_0.03_165)_100%)]">
           {/* Top bar */}
           <div className="relative flex items-center justify-between mb-5">
             <div className="flex items-center gap-2">
-              <div className="flex size-8 items-center justify-center rounded-4xl border border-white/10 bg-black/15 shadow-[inset_0_1px_0_oklch(1_0_0/0.14)] dark:bg-white/10">
+              <div className="flex size-8 items-center justify-center rounded-full border border-white/10 bg-white/8 shadow-[inset_0_1px_0_oklch(1_0_0/0.14)]">
                 <HandCoins className="size-4" />
               </div>
-              <h1 className="text-sm font-extrabold tracking-wide">Dues &amp; Loans</h1>
+              <h1 className="text-sm font-semibold tracking-wide">Dues &amp; Loans</h1>
             </div>
             <button
               type="button"
               onClick={() => setSearchOpen((v) => !v)}
               aria-label={searchOpen ? "Close search" : "Search dues"}
-              className="relative flex size-10 items-center justify-center rounded-4xl bg-black/15 backdrop-blur-sm transition-all after:absolute after:-inset-0.5 after:content-[''] active:scale-95 dark:bg-white/10"
+              className="relative flex size-10 items-center justify-center rounded-full bg-white/8 backdrop-blur-sm transition-all after:absolute after:-inset-0.5 after:content-[''] active:scale-95"
             >
               {searchOpen ? <X className="size-4" /> : <Search className="size-4" />}
             </button>
@@ -299,14 +299,14 @@ export default function DuesPage() {
                 className="mb-4 overflow-hidden"
               >
                 <div className="relative">
-                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-3.5 text-primary-foreground/80 dark:text-emerald-100/80" />
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-3.5 text-primary-foreground/60" />
                   <input
                     autoFocus
                     aria-label="Search dues"
                     placeholder="Search by name, note, or phone..."
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    className="w-full rounded-4xl bg-black/15 backdrop-blur-sm pl-10 pr-4 py-2.5 text-sm text-primary-foreground placeholder:text-primary-foreground/80 outline-none border border-black/20 focus:border-black/40 dark:bg-white/10 dark:text-emerald-50 dark:placeholder:text-emerald-100/80 dark:border-white/15 dark:focus:border-white/40"
+                    className="w-full rounded-full bg-white/8 border border-white/10 pl-10 pr-4 py-2.5 text-sm text-primary-foreground placeholder:text-primary-foreground/50 outline-none focus:border-white/30"
                   />
                 </div>
               </motion.div>
@@ -315,33 +315,33 @@ export default function DuesPage() {
 
           {/* Net amount */}
           {summaryError ? (
-            <div className="mb-5 rounded-3xl bg-black/10 p-3.5 backdrop-blur-md dark:bg-white/10">
-              <p className="text-xs font-semibold text-primary-foreground dark:text-emerald-50">
+            <div className="mb-5 rounded-2xl bg-white/8 p-3.5 backdrop-blur-md">
+              <p className="text-xs font-semibold text-primary-foreground">
                 Couldn&apos;t load the dues summary.
               </p>
-              <p className="mt-1 text-[0.68rem] text-primary-foreground dark:text-emerald-100">
+              <p className="mt-1 text-[0.68rem] text-primary-foreground/70">
                 {getUserFacingError(summaryErrorDetail)}
               </p>
               <button
                 type="button"
                 onClick={() => void summaryQuery.refetch()}
                 disabled={summaryFetching}
-                className="mt-2 text-xs font-bold text-primary-foreground underline underline-offset-2 disabled:opacity-60 dark:text-emerald-50"
+                className="mt-2 text-xs font-bold text-primary-foreground underline underline-offset-2 disabled:opacity-60"
               >
                 {summaryFetching ? "Trying again…" : "Try again"}
               </button>
             </div>
           ) : summaryLoading ? (
             <div className="space-y-2 mb-5">
-              <div className="h-9 w-36 animate-pulse rounded-3xl bg-black/15 dark:bg-white/10" />
-              <div className="h-3 w-24 animate-pulse rounded-full bg-black/10 dark:bg-white/10" />
+              <div className="h-9 w-36 animate-pulse rounded-2xl bg-white/10" />
+              <div className="h-3 w-24 animate-pulse rounded-full bg-white/10" />
             </div>
           ) : (
             <div className="mb-5">
-              <p className="text-4xl font-black tracking-tight tabular-nums leading-none drop-shadow-[0_1px_0_oklch(0_0_0/0.2)]">
+              <p className="num text-[2.6rem] font-light leading-none">
                 {formatCurrency(duesSummary?.net ?? 0)}
               </p>
-              <p className="mt-1.5 text-xs font-medium text-primary-foreground dark:text-emerald-100">
+              <p className="mt-2 text-xs text-primary-foreground/60">
                 {(duesSummary?.net ?? 0) >= 0 ? "Net receivable" : "Net payable"}
                 {duesSummary?.activeCount ? ` · ${duesSummary.activeCount} active` : ""}
               </p>
@@ -351,30 +351,30 @@ export default function DuesPage() {
           {/* Stats row */}
           {!summaryError && (
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="rounded-3xl border border-white/15 bg-black/10 p-3.5 shadow-[inset_0_1px_0_oklch(1_0_0/0.14)] dark:bg-white/10">
+              <div className="rounded-2xl border border-white/10 bg-white/6 p-3.5 shadow-[inset_0_1px_0_oklch(1_0_0/0.14)]">
                 <div className="flex items-center gap-1.5 mb-2">
-                  <span className="flex size-5 items-center justify-center rounded-full bg-emerald-950/25 dark:bg-emerald-400/20">
-                    <ArrowUpRight className="size-3 text-emerald-50 dark:text-emerald-200" />
+                  <span className="flex size-5 items-center justify-center rounded-full bg-white/12">
+                    <ArrowUpRight className="size-3 text-primary-foreground" />
                   </span>
-                  <span className="text-[0.68rem] font-semibold text-primary-foreground uppercase tracking-wider dark:text-emerald-50">
+                  <span className="text-[0.65rem] font-medium text-primary-foreground/70 uppercase tracking-[0.14em]">
                     Owed to you
                   </span>
                 </div>
-                <p className="text-xl font-extrabold tabular-nums leading-none">
+                <p className="num text-xl font-light leading-none">
                   {formatCurrency(duesSummary?.owedToMe ?? 0)}
                 </p>
               </div>
 
-              <div className="rounded-3xl border border-white/15 bg-black/10 p-3.5 shadow-[inset_0_1px_0_oklch(1_0_0/0.14)] dark:bg-white/10">
+              <div className="rounded-2xl border border-white/10 bg-white/6 p-3.5 shadow-[inset_0_1px_0_oklch(1_0_0/0.14)]">
                 <div className="flex items-center gap-1.5 mb-2">
-                  <span className="flex size-5 items-center justify-center rounded-full bg-amber-950/25 dark:bg-amber-400/20">
-                    <ArrowDownLeft className="size-3 text-amber-50 dark:text-amber-200" />
+                  <span className="flex size-5 items-center justify-center rounded-full bg-white/12">
+                    <ArrowDownLeft className="size-3 text-primary-foreground" />
                   </span>
-                  <span className="text-[0.68rem] font-semibold text-primary-foreground uppercase tracking-wider dark:text-emerald-50">
+                  <span className="text-[0.65rem] font-medium text-primary-foreground/70 uppercase tracking-[0.14em]">
                     You owe
                   </span>
                 </div>
-                <p className="text-xl font-extrabold tabular-nums leading-none">
+                <p className="num text-xl font-light leading-none">
                   {formatCurrency(duesSummary?.iOwe ?? 0)}
                 </p>
               </div>

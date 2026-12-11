@@ -29,11 +29,11 @@ export function PageHeader({
             </span>
           </div>
         ) : null}
-        <h1 className="text-[1.7rem] font-extrabold leading-none tracking-[-0.035em] text-foreground">
+        <h1 className="text-[1.75rem] font-medium leading-none tracking-[-0.02em] text-foreground">
           {title}
         </h1>
         {description ? (
-          <p className="mt-1.5 text-sm font-medium text-muted-foreground">
+          <p className="mt-2 text-sm text-muted-foreground">
             {description}
           </p>
         ) : null}

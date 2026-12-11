@@ -141,7 +141,7 @@ export default function SignUpPage() {
 
         <main className="my-auto w-full py-6 text-center">
           <Mail className="mx-auto size-16 text-primary mb-4" />
-          <h1 className="text-2xl font-extrabold tracking-tight">Check your email</h1>
+          <h1 className="text-2xl font-medium tracking-[-0.02em]">Check your email</h1>
           <p className="mt-2 text-sm font-medium text-muted-foreground">
             We've sent a verification link to <strong>{email}</strong>
           </p>
@@ -195,7 +195,7 @@ export default function SignUpPage() {
       {/* Main Content Form */}
       <main className="my-auto w-full py-6">
         <div className="mb-6 text-center">
-          <h1 className="text-2xl font-extrabold tracking-tight">Create your account</h1>
+          <h1 className="text-2xl font-medium tracking-[-0.02em]">Create your account</h1>
           <p className="mt-1 text-sm font-medium text-muted-foreground">
             Track spending in under five seconds.
           </p>

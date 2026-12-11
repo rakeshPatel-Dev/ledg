@@ -426,7 +426,7 @@ export default function AnalyticsPage() {
                 <p className="text-[0.65rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
                   Income
                 </p>
-                <p className="mt-0.5 text-xl font-extrabold tracking-tight tabular-nums">
+                <p className="mt-0.5 num text-xl font-light tracking-tight">
                   {formatCurrency(totalIncome, currency)}
                 </p>
                 {summary?.deltas.income !== null && (
@@ -449,7 +449,7 @@ export default function AnalyticsPage() {
                 <p className="text-[0.65rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
                   Expenses
                 </p>
-                <p className="mt-0.5 text-xl font-extrabold tracking-tight tabular-nums">
+                <p className="mt-0.5 num text-xl font-light tracking-tight">
                   {formatCurrency(totalExpense, currency)}
                 </p>
                 {summary?.deltas.expense !== null && (

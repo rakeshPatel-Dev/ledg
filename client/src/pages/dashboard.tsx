@@ -107,14 +107,11 @@ export default function DashboardPage() {
         <FadeInItem>
           <section
             className={cn(
-              "relative -mx-5 overflow-hidden rounded-b-4xl px-5 pb-6 pt-2 text-primary-foreground",
-              // Near-solid base + soft brand wash from the top-right
-              "bg-[oklch(0.52_0.13_158)]",
-              "bg-[radial-gradient(120%_140%_at_100%_0%,oklch(0.58_0.15_155)_0%,oklch(0.52_0.13_158)_45%,oklch(0.47_0.12_158)_100%)]",
-              "shadow-[inset_0_1px_0_oklch(1_0_0/0.14)]",
-              "dark:bg-[oklch(0.26_0.07_158)]",
-              "dark:bg-[radial-gradient(120%_140%_at_100%_0%,oklch(0.31_0.09_155)_0%,oklch(0.26_0.07_158)_45%,oklch(0.22_0.06_158)_100%)]",
-              "dark:text-emerald-50"
+              "relative overflow-hidden rounded-[28px] px-5 pb-5 pt-5 text-primary-foreground [--primary-foreground:oklch(0.965_0.012_95)]",
+              // The one deep-forest card per screen, per the template.
+              "bg-[linear-gradient(155deg,oklch(0.36_0.055_165)_0%,oklch(0.30_0.05_165)_52%,oklch(0.25_0.045_165)_100%)]",
+              "shadow-[inset_0_1px_0_oklch(1_0_0/0.16),0_22px_44px_-24px_oklch(0.26_0.05_165/55%)]",
+              "dark:bg-[linear-gradient(155deg,oklch(0.30_0.04_165)_0%,oklch(0.25_0.035_165)_52%,oklch(0.21_0.03_165)_100%)]"
             )}
           >
             {/* Soft top light-catch, no glow */}
@@ -124,11 +121,11 @@ export default function DashboardPage() {
             />
 
             <div className="relative flex items-center justify-between">
-              <p className="text-xs font-medium uppercase tracking-wider text-primary-foreground/80 dark:text-emerald-100/80">
+              <p className="text-[0.65rem] font-medium uppercase tracking-[0.14em] text-primary-foreground/70">
                 Net saved
               </p>
               <span
-                className="rounded-full bg-black/10 px-2.5 py-0.5 text-xs font-medium text-primary-foreground/80 dark:bg-white/10 dark:text-emerald-100/80"
+                className="rounded-full bg-white/10 px-2.5 py-0.5 text-[0.68rem] font-medium text-primary-foreground/70"
                 title="Loan principal and settlements are tracked separately"
               >
                 Excl. loans
@@ -136,45 +133,45 @@ export default function DashboardPage() {
             </div>
 
             {isPending ? (
-              <Skeleton className="mt-3 h-11 w-48 bg-black/10 dark:bg-white/10" />
+              <Skeleton className="mt-3 h-11 w-48 bg-white/10" />
             ) : (
               <>
-                <p className="mt-2 text-4xl font-semibold tracking-tight tabular-nums">
+                <p className="num mt-2 text-[2.6rem] font-light leading-none">
                   {data ? formatCurrency(data.totalBalance, currency) : "—"}
                 </p>
-                <p className="mt-1 text-xs text-primary-foreground/70 dark:text-emerald-100/70">
+                <p className="mt-2 text-xs text-primary-foreground/60">
                   All-time income minus spending
                 </p>
               </>
             )}
 
-            <div className="mt-5 grid grid-cols-2 gap-3">
-              <div className="rounded-3xl border border-white/12 bg-black/10 p-4 dark:border-white/8 dark:bg-white/8">
-                <div className="flex items-center gap-2 text-xs font-medium text-primary-foreground/90 dark:text-emerald-50/90">
-                  <span className="flex size-6 items-center justify-center rounded-full bg-white/12 text-primary-foreground dark:bg-white/15 dark:text-emerald-50">
+            <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <div className="rounded-2xl border border-white/10 bg-white/6 p-4">
+                <div className="flex items-center gap-2 text-xs font-medium text-primary-foreground/85">
+                  <span className="flex size-6 items-center justify-center rounded-full bg-white/12 text-primary-foreground">
                     <ArrowDownLeft className="size-3.5" />
                   </span>
                   Income
                 </div>
-                <p className="mt-2 text-lg font-semibold tabular-nums">
+                <p className="num mt-2 text-lg font-light">
                   {data ? formatCompact(data.monthIncome, currency) : "—"}
                 </p>
-                <p className="text-xs text-primary-foreground/70 dark:text-emerald-100/70">
-                  this month
+                <p className="text-[0.68rem] text-primary-foreground/60">
+                  {cycleLabel}
                 </p>
               </div>
-              <div className="rounded-3xl border border-white/12 bg-black/10 p-4 dark:border-white/8 dark:bg-white/8">
-                <div className="flex items-center gap-2 text-xs font-medium text-primary-foreground/90 dark:text-emerald-50/90">
-                  <span className="flex size-6 items-center justify-center rounded-full bg-white/12 text-primary-foreground dark:bg-white/15 dark:text-emerald-50">
+              <div className="rounded-2xl border border-white/10 bg-white/6 p-4">
+                <div className="flex items-center gap-2 text-xs font-medium text-primary-foreground/85">
+                  <span className="flex size-6 items-center justify-center rounded-full bg-white/12 text-primary-foreground">
                     <ArrowUpRight className="size-3.5" />
                   </span>
                   Spent
                 </div>
-                <p className="mt-2 text-lg font-semibold tabular-nums">
+                <p className="num mt-2 text-lg font-light">
                   {data ? formatCompact(data.monthSpend, currency) : "—"}
                 </p>
-                <p className="text-xs text-primary-foreground/70 dark:text-emerald-100/70">
-                  this month
+                <p className="text-[0.68rem] text-primary-foreground/60">
+                  {cycleLabel}
                 </p>
               </div>
             </div>

@@ -236,7 +236,7 @@ export default function ProfilePage() {
             >
               <ArrowLeft className="size-5" />
             </Link>
-            <h1 className="text-xl font-extrabold tracking-tight">Profile</h1>
+            <h1 className="text-xl font-medium tracking-tight">Profile</h1>
             <div className="size-10" aria-hidden="true" />
           </div>
         </FadeInItem>

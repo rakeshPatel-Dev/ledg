@@ -109,7 +109,7 @@ export default function SignInPage() {
       {/* Main Content Form */}
       <main className="my-auto w-full py-6">
         <div className="mb-6 text-center">
-          <h1 className="text-2xl font-extrabold tracking-tight">Welcome back</h1>
+          <h1 className="text-2xl font-medium tracking-[-0.02em]">Welcome back</h1>
           <p className="mt-1 text-sm font-medium text-muted-foreground">
             Sign in to track your spending.
           </p>

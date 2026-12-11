@@ -163,7 +163,7 @@ export default function InvitePage() {
             <span className="inline-flex items-center justify-center gap-1 text-[11px] font-bold uppercase tracking-wider text-primary">
               <Mail className="size-3" /> Space Invitation
             </span>
-            <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
+            <h1 className="text-2xl font-medium tracking-[-0.02em] text-foreground">
               {preview.spaceName}
             </h1>
             <p className="text-sm text-muted-foreground">

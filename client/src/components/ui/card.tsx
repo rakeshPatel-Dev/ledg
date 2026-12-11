@@ -8,8 +8,8 @@ const cardVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-border/70 bg-card surface-card",
-        raised: "border-border/60 bg-card surface-raised",
+        default: "glass",
+        raised: "glass",
         inset: "border-border/50 bg-muted/35 surface-inset",
         plain: "border-transparent bg-transparent shadow-none",
       },

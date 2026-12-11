@@ -28,7 +28,7 @@ export default function WelcomePage() {
         <div className="space-y-1">
           <h1
             id="welcome-heading"
-            className="text-4xl font-black tracking-tight text-foreground"
+            className="text-4xl font-medium tracking-[-0.03em] text-foreground"
           >
             Ledg
           </h1>

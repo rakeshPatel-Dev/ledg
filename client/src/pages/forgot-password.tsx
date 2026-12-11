@@ -57,7 +57,7 @@ export default function ForgotPasswordPage() {
         {sent ? (
           <div className="text-center">
             <Mail className="mx-auto mb-4 size-16 text-primary" />
-            <h1 className="text-2xl font-extrabold tracking-tight">Check your email</h1>
+            <h1 className="text-2xl font-medium tracking-[-0.02em]">Check your email</h1>
             <p className="mt-2 text-sm font-medium text-muted-foreground">
               If an account exists for <strong>{email}</strong>, we sent a link to reset
               your password.
@@ -71,7 +71,7 @@ export default function ForgotPasswordPage() {
         ) : (
           <>
             <div className="mb-6 text-center">
-              <h1 className="text-2xl font-extrabold tracking-tight">
+              <h1 className="text-2xl font-medium tracking-[-0.02em]">
                 Reset your password
               </h1>
               <p className="mt-1 text-sm font-medium text-muted-foreground">

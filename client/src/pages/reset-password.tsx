@@ -99,7 +99,7 @@ export default function ResetPasswordPage() {
         {status === "invalid" && (
           <div className="text-center">
             <KeyRound className="mx-auto mb-4 size-16 text-muted-foreground" />
-            <h1 className="text-2xl font-extrabold tracking-tight">Link expired</h1>
+            <h1 className="text-2xl font-medium tracking-[-0.02em]">Link expired</h1>
             <p className="mt-2 text-sm font-medium text-muted-foreground">
               This password reset link is invalid or has expired. Request a new one.
             </p>
@@ -116,7 +116,7 @@ export default function ResetPasswordPage() {
         {status === "done" && (
           <div className="text-center">
             <CheckCircle2 className="mx-auto mb-4 size-16 text-emerald-500" />
-            <h1 className="text-2xl font-extrabold tracking-tight">Password updated</h1>
+            <h1 className="text-2xl font-medium tracking-[-0.02em]">Password updated</h1>
             <p className="mt-2 text-sm font-medium text-muted-foreground">
               Sign in with your new password.
             </p>
@@ -133,7 +133,7 @@ export default function ResetPasswordPage() {
         {status === "ready" && (
           <>
             <div className="mb-6 text-center">
-              <h1 className="text-2xl font-extrabold tracking-tight">
+              <h1 className="text-2xl font-medium tracking-[-0.02em]">
                 Choose a new password
               </h1>
               <p className="mt-1 text-sm font-medium text-muted-foreground">

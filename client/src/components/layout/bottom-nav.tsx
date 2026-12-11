@@ -174,7 +174,7 @@ export function BottomNav() {
           initial={{ y: 20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ type: "spring", stiffness: 300, damping: 30 }}
-          className="relative flex w-full max-w-md items-center justify-around rounded-full border border-border/70 bg-card/90 px-1.5 py-1 backdrop-blur-xl shadow-[inset_0_1px_0_oklch(1_0_0/0.65),0_18px_40px_-16px_oklch(0.2_0.02_170/0.42)] dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.06),0_18px_40px_-16px_oklch(0_0_0/0.8)]"
+          className="glass relative flex w-full max-w-md items-center justify-around rounded-full bg-card/75 px-1.5 py-1"
         >
           {NAV_ITEMS.map((item) => {
             if (item.type === "add") {
