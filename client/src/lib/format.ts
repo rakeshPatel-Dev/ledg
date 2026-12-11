@@ -56,11 +56,6 @@ export function localDateKey(date: string | Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-export function monthKey(date: string | Date): string {
-  const d = parseLocalDate(date);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
 export function relativeDay(date: string | Date): string {
   const d = parseLocalDate(date);
   const startOfToday = new Date();

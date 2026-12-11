@@ -18,7 +18,7 @@ import { logger } from "../../config/logger.js";
  * every request.
  */
 
-const KEY_PREFIX = "dash:v2:";
+const KEY_PREFIX = "dash:v3:";
 const TTL_SECONDS = 60;
 
 const FAILURE_THRESHOLD = 3;

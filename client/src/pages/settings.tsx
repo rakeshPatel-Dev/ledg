@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   LogOut,
   Moon,
@@ -16,6 +16,7 @@ import {
   Database,
   Bell,
   Check,
+  CalendarDays,
 } from "lucide-react";
 import { useNavigate, Link } from "react-router-dom";
 import { toast } from "@/lib/toast";
@@ -36,11 +37,28 @@ import {
   useAllData,
   useNotificationPreferences,
   useUpdateNotificationPreferences,
+  useProfile,
+  useUpdateProfile,
 } from "@/lib/queries";
 import { exportTransactionsToCSV, exportTransactionsToJSON } from "@/lib/export";
-import { getApi } from "@/lib/api";
+import { formatCycleRange } from "@/lib/cycle";
 import { cn } from "@/lib/utils";
-import type { TransactionActivityMode } from "@ledg/shared";
+import { DEFAULT_MONTH_START_DAY, type TransactionActivityMode } from "@ledg/shared";
+
+function ordinal(n: number): string {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
 
 export default function SettingsPage() {
   const { user, signOut } = useAuth();
@@ -60,28 +78,14 @@ export default function SettingsPage() {
   const [requestSheetOpen, setRequestSheetOpen] = useState(false);
   const [motionSheetOpen, setMotionSheetOpen] = useState(false);
   const [notifSheetOpen, setNotifSheetOpen] = useState(false);
+  const [cycleSheetOpen, setCycleSheetOpen] = useState(false);
   const [importSheetOpen, setImportSheetOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
-  const [userProfile, setUserProfile] = useState<{
-    name: string;
-    username: string | null;
-    email: string;
-    image: string | null;
-    provider: string;
-    joinedAt?: string;
-  } | null>(null);
-  const [authProvider, setAuthProvider] = useState<string | null>(null);
-
-  useEffect(() => {
-    getApi()
-      .me.getProfile()
-      .then((data) => {
-        setUserProfile(data);
-        setAuthProvider(data.provider);
-      })
-      .catch(() => null);
-  }, []);
+  const { data: userProfile } = useProfile();
+  const updateProfileMutation = useUpdateProfile();
+  const authProvider = userProfile?.provider ?? null;
+  const monthStartDay = userProfile?.monthStartDay ?? DEFAULT_MONTH_START_DAY;
 
   const name = user?.name || "Ledg user";
 
@@ -226,6 +230,28 @@ export default function SettingsPage() {
                     ? "Invite alerts on"
                     : "Invite alerts off"
                   : "Configure alerts"}
+              </span>
+            </span>
+            <ChevronRight className="size-4 text-muted-foreground" />
+          </button>
+
+          <div className="mx-4 my-1 h-px bg-border/60" />
+
+          <button
+            type="button"
+            onClick={() => {
+              updateProfileMutation.reset();
+              setCycleSheetOpen(true);
+            }}
+            className="flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors hover:bg-muted/50 active:scale-[0.99]"
+          >
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+              <CalendarDays className="size-5" />
+            </span>
+            <span className="flex-1">
+              <span className="block text-sm font-semibold">Monthly cycle</span>
+              <span className="block text-xs font-medium text-muted-foreground">
+                Starts on the {ordinal(monthStartDay)} · {formatCycleRange(monthStartDay)}
               </span>
             </span>
             <ChevronRight className="size-4 text-muted-foreground" />
@@ -625,6 +651,62 @@ export default function SettingsPage() {
                 </div>
               )}
             </>
+          )}
+        </div>
+      </Sheet>
+
+      {/* Monthly cycle Sheet */}
+      <Sheet
+        open={cycleSheetOpen}
+        onOpenChange={setCycleSheetOpen}
+        title="Monthly cycle"
+        description="Choose the day your budget month starts on."
+      >
+        <div className="flex flex-col gap-5 pt-2">
+          <div className="rounded-2xl border border-border/40 bg-muted/40 p-4">
+            <p className="text-xs font-medium text-muted-foreground">
+              Your current cycle
+            </p>
+            <p className="mt-1 text-lg font-bold tracking-tight">
+              {formatCycleRange(monthStartDay)}
+            </p>
+            <p className="mt-1 text-[11px] text-muted-foreground/80">
+              Dashboard totals, insights and budgets use this cycle instead of the
+              calendar month.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-7 gap-2">
+            {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => {
+              const active = day === monthStartDay;
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => updateProfileMutation.mutate({ monthStartDay: day })}
+                  className={cn(
+                    "flex h-10 items-center justify-center rounded-xl border text-sm font-semibold tabular-nums transition-all",
+                    active
+                      ? "border-primary bg-primary/10 text-primary shadow-xs"
+                      : "border-border/60 bg-card text-foreground hover:bg-muted/50"
+                  )}
+                >
+                  {day}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="text-[11px] text-muted-foreground/80">
+            Day 31 means &ldquo;last day of the month&rdquo;, so it lands on 28/29 in
+            February and returns to the 31st afterwards.
+          </p>
+
+          {updateProfileMutation.isSuccess && (
+            <div className="flex items-center justify-center gap-2 text-xs font-semibold text-emerald-500">
+              <Check className="size-4" />
+              Cycle updated
+            </div>
           )}
         </div>
       </Sheet>

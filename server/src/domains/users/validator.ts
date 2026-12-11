@@ -23,11 +23,18 @@ export function validateUsernameUpdate(input: unknown): { username: string } {
 const profileUpdateSchema = z.object({
   name: z.string().min(1, "Name cannot be empty").max(100, "Name is too long").optional(),
   username: USERNAME_SCHEMA.optional(),
+  monthStartDay: z
+    .number()
+    .int()
+    .min(1, "Start day must be between 1 and 31")
+    .max(31, "Start day must be between 1 and 31")
+    .optional(),
 });
 
 export function validateProfileUpdate(input: unknown): {
   name?: string;
   username?: string;
+  monthStartDay?: number;
 } {
   const result = profileUpdateSchema.safeParse(input);
   if (!result.success) {

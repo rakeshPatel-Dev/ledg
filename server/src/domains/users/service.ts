@@ -9,6 +9,7 @@ import {
   updateSupabaseUserMetadata,
 } from "../../lib/supabase-admin.js";
 import { USERNAME_REGEX, RESERVED_USERNAMES } from "../../shared/index.js";
+import { invalidateDashboardCache } from "../analytics/cache.js";
 import {
   findUserById,
   prepareUserDeletion,
@@ -56,6 +57,7 @@ export async function getProfile(userId: string) {
     image: user.image ?? null,
     emailVerified: user.emailVerified,
     provider: user.provider ?? "unknown",
+    monthStartDay: user.monthStartDay,
     joinedAt: user.createdAt,
   };
 }
@@ -113,8 +115,8 @@ export async function updateUsername(
 
 export async function updateProfile(
   userId: string,
-  data: { name?: string; username?: string }
-): Promise<{ name: string; username: string | null }> {
+  data: { name?: string; username?: string; monthStartDay?: number }
+): Promise<{ name: string; username: string | null; monthStartDay: number }> {
   const updates: UpdateUserProfileInput = {};
 
   if (data.name !== undefined) {
@@ -138,6 +140,10 @@ export async function updateProfile(
     updates.username = normalized;
   }
 
+  if (data.monthStartDay !== undefined) {
+    updates.monthStartDay = data.monthStartDay;
+  }
+
   if (Object.keys(updates).length === 0) {
     throw new BadRequestError("No fields to update");
   }
@@ -150,9 +156,16 @@ export async function updateProfile(
     username: updates.username,
   });
 
+  // The cycle changes how "this month" is aggregated, so drop the cached
+  // dashboard. A 60s TTL is the backstop if this miss.
+  if (updates.monthStartDay !== undefined) {
+    await invalidateDashboardCache([userId]);
+  }
+
   return {
     name: updated.name,
     username: updated.username,
+    monthStartDay: updated.monthStartDay,
   };
 }
 

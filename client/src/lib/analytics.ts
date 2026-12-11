@@ -1,7 +1,8 @@
 import { useMemo } from "react";
-import type { Space, Transaction } from "@ledg/shared";
+import { DEFAULT_MONTH_START_DAY, type Space, type Transaction } from "@ledg/shared";
 
-import { useAllData } from "@/lib/queries";
+import { useAllData, useProfile } from "@/lib/queries";
+import { isInCurrentCycle } from "@/lib/cycle";
 
 export interface SpaceSummary {
   space: Space;
@@ -31,16 +32,12 @@ export interface AnalyticsData {
   refetch: () => void;
 }
 
-function currentMonthKey(now = new Date()) {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-}
-
 export function useAnalytics(): AnalyticsData {
   const { spaces, transactions, loading, fetching, error, refetch } = useAllData();
+  const { data: profile } = useProfile();
+  const startDay = profile?.monthStartDay ?? DEFAULT_MONTH_START_DAY;
 
   return useMemo(() => {
-    const monthKeyNow = currentMonthKey();
-
     // Dues-linked rows are loan principal/settlement movements, not income or
     // spending. Keep them out of every P&L aggregate; `transactions` and
     // `transactionCount` still include them for history and empty states.
@@ -55,8 +52,8 @@ export function useAnalytics(): AnalyticsData {
       0
     );
 
-    const monthTransactions = operatingTransactions.filter(
-      (t) => currentMonthKey(new Date(t.date)) === monthKeyNow
+    const monthTransactions = operatingTransactions.filter((t) =>
+      isInCurrentCycle(t.date, startDay)
     );
     const monthIncome = monthTransactions.reduce(
       (sum, t) => (t.type === "income" ? sum + t.amount : sum),
@@ -156,5 +153,5 @@ export function useAnalytics(): AnalyticsData {
       error,
       refetch,
     };
-  }, [spaces, transactions, loading, fetching, error, refetch]);
+  }, [spaces, transactions, loading, fetching, error, refetch, startDay]);
 }

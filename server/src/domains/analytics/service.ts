@@ -1,4 +1,5 @@
 import * as spaceRepository from "../spaces/repository.js";
+import * as userRepository from "../users/repository.js";
 import * as analyticsRepository from "./repository.js";
 import type {
   CategoryBreakdown,
@@ -10,6 +11,7 @@ import type {
 import { getCachedDashboard, setCachedDashboard } from "./cache.js";
 import { assertSpaceAccess } from "../spaces/access.js";
 import { logger } from "../../config/logger.js";
+import { DEFAULT_MONTH_START_DAY, cycleStartForOffset } from "../../shared/index.js";
 
 export interface DashboardSummary {
   /** All-time operating income minus operating expenses. Dues/loans excluded. */
@@ -44,6 +46,12 @@ async function resolveSpaceIds(spaceId: string, userId: string): Promise<string[
   }
   const access = await assertSpaceAccess(spaceId, userId);
   return [access.space.id];
+}
+
+/** The user's chosen cycle start day, falling back to the 1st. */
+async function resolveMonthStartDay(ownerId: string): Promise<number> {
+  const user = await userRepository.findUserById(ownerId);
+  return user?.monthStartDay ?? DEFAULT_MONTH_START_DAY;
 }
 
 type Period = "today" | "month" | "3months" | "year" | "all" | "custom";
@@ -84,15 +92,16 @@ function parseDayParts(
   return { y: Number(match[1]), m: Number(match[2]) - 1, d: Number(match[3]) };
 }
 
-function firstOfZonedMonth(monthOffset: number): Date {
-  const now = zonedParts(new Date());
-  const shifted = new Date(Date.UTC(now.y, now.m + monthOffset, 1));
-  return zonedBoundary(shifted.getUTCFullYear(), shifted.getUTCMonth(), 1);
+/** Start of the budget cycle `cycleOffset` cycles back from the current one. */
+function zonedCycleStart(cycleOffset: number, startDay: number): Date {
+  const { y, m, d } = cycleStartForOffset(zonedParts(new Date()), startDay, cycleOffset);
+  return zonedBoundary(y, m, d);
 }
 
 export function dateRangeForPeriod(
   period: Period,
-  options?: DateRangeOptions
+  options?: DateRangeOptions,
+  startDay: number = DEFAULT_MONTH_START_DAY
 ): { from?: Date; to?: Date } {
   if (period === "all") return {};
 
@@ -123,8 +132,8 @@ export function dateRangeForPeriod(
     };
   }
 
-  if (period === "month") return { from: firstOfZonedMonth(0) };
-  if (period === "3months") return { from: firstOfZonedMonth(-2) };
+  if (period === "month") return { from: zonedCycleStart(0, startDay) };
+  if (period === "3months") return { from: zonedCycleStart(2, startDay) };
 
   const { y } = zonedParts(new Date());
   return { from: zonedBoundary(y, 0, 1) }; // year
@@ -132,11 +141,12 @@ export function dateRangeForPeriod(
 
 export function prevDateRangeForPeriod(
   period: Period,
-  options?: DateRangeOptions
+  options?: DateRangeOptions,
+  startDay: number = DEFAULT_MONTH_START_DAY
 ): { from?: Date; to?: Date } {
   if (period === "all") return {};
 
-  const currentRange = dateRangeForPeriod(period, options);
+  const currentRange = dateRangeForPeriod(period, options, startDay);
   if (!currentRange.from) return {};
 
   // "today" and "custom" shift back by the range's own duration.
@@ -151,14 +161,14 @@ export function prevDateRangeForPeriod(
 
   if (period === "month") {
     return {
-      from: firstOfZonedMonth(-1),
-      to: new Date(firstOfZonedMonth(0).getTime() - 1),
+      from: zonedCycleStart(1, startDay),
+      to: new Date(zonedCycleStart(0, startDay).getTime() - 1),
     };
   }
   if (period === "3months") {
     return {
-      from: firstOfZonedMonth(-5),
-      to: new Date(firstOfZonedMonth(-2).getTime() - 1),
+      from: zonedCycleStart(5, startDay),
+      to: new Date(zonedCycleStart(2, startDay).getTime() - 1),
     };
   }
 
@@ -340,8 +350,9 @@ export async function getAnalyticsSummary(
 ) {
   const resolvedSpaceIds = await resolveSpaceIds(spaceId, ownerId);
 
-  const range = dateRangeForPeriod(period, options);
-  const prevRange = prevDateRangeForPeriod(period, options);
+  const startDay = await resolveMonthStartDay(ownerId);
+  const range = dateRangeForPeriod(period, options, startDay);
+  const prevRange = prevDateRangeForPeriod(period, options, startDay);
   const granularity = trendGranularityForPeriod(period, range);
 
   const data = await analyticsRepository.getAnalyticsSummaryData(
@@ -427,7 +438,9 @@ export async function getDashboardSummary(ownerId: string) {
   }
 
   const now = zonedParts(new Date());
-  const monthStart = zonedBoundary(now.y, now.m, 1);
+  const monthStartDay = await resolveMonthStartDay(ownerId);
+  const { y, m, d } = cycleStartForOffset(now, monthStartDay, 0);
+  const monthStart = zonedBoundary(y, m, d);
 
   const startedAt = Date.now();
   const data = await analyticsRepository.getDashboardData(resolvedSpaceIds, monthStart);

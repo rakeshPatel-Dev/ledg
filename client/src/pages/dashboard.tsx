@@ -11,7 +11,12 @@ import {
   Plus,
   ReceiptText,
 } from "lucide-react";
-import { DEFAULT_CURRENCY, PAYMENT_LABELS, type Transaction } from "@ledg/shared";
+import {
+  DEFAULT_CURRENCY,
+  DEFAULT_MONTH_START_DAY,
+  PAYMENT_LABELS,
+  type Transaction,
+} from "@ledg/shared";
 import { motion } from "framer-motion";
 
 import { Header } from "@/components/layout/header";
@@ -27,8 +32,9 @@ import { SectionHeading } from "@/components/ui/section-heading";
 import { Segmented } from "@/components/ui/segmented";
 import { getCategoryMeta } from "@/lib/categories";
 import { formatCurrency, formatCompact } from "@/lib/format";
-import { useDashboardSummary } from "@/lib/queries";
+import { useDashboardSummary, useProfile } from "@/lib/queries";
 import { useTransactionForm } from "@/lib/transaction-form";
+import { formatCycleRange } from "@/lib/cycle";
 import { FadeInStagger, FadeInItem } from "@/components/common/page-transition";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +47,8 @@ const CATEGORY_TABS: { value: CategoryTab; label: string }[] = [
 
 export default function DashboardPage() {
   const { data, isPending, isError, error, refetch, isFetching } = useDashboardSummary();
+  const { data: profile } = useProfile();
+  const cycleLabel = formatCycleRange(profile?.monthStartDay ?? DEFAULT_MONTH_START_DAY);
   const { openCreate, openEdit } = useTransactionForm();
   const currency = DEFAULT_CURRENCY;
   const [tab, setTab] = useState<CategoryTab>("expense");
@@ -387,8 +395,8 @@ export default function DashboardPage() {
               <p className="text-sm font-semibold text-foreground">Smart insight</p>
               <p className="truncate text-xs text-muted-foreground">
                 {(data?.monthSpend ?? 0) > 0
-                  ? `You spent ${formatCompact(data?.monthSpend ?? 0, currency)} this month across ${byCategory.length} categories.`
-                  : "No expenses recorded this month yet."}
+                  ? `You spent ${formatCompact(data?.monthSpend ?? 0, currency)} this cycle across ${byCategory.length} categories.`
+                  : "No expenses recorded this cycle yet."}
               </p>
             </div>
           </section>

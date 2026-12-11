@@ -61,11 +61,15 @@ export const users = pgTable(
     image: text("image"),
     emailVerified: boolean("email_verified").notNull().default(false),
     provider: text("provider"),
+    // Day of month the user's budget cycle starts on. Clamped to the month's
+    // real last day when it does not exist (31 → 28/29 in February).
+    monthStartDay: integer("month_start_day").notNull().default(1),
     ...timestamps(),
   },
   (t) => [
     uniqueIndex("users_email_unique").on(t.email),
     uniqueIndex("users_username_unique").on(t.username),
+    check("users_month_start_day_check", sql`${t.monthStartDay} between 1 and 31`),
     check("users_email_lowercase", sql`${t.email} = lower(${t.email})`),
     check(
       "users_username_format",

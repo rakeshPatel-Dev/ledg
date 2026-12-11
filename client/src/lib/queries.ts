@@ -36,6 +36,7 @@ export const queryKeys = {
   invitationPreview: (token: string) => ["invitations", "preview", token] as const,
   notifications: (page = 1, pageSize = 20) => ["notifications", page, pageSize] as const,
   notificationPreferences: ["me", "notification-preferences"] as const,
+  profile: ["me", "profile"] as const,
   transactions: (spaceId: string, query: TransactionListQuery = {}) =>
     ["spaces", spaceId, "transactions", query] as const,
   allTransactions: (page = 1, pageSize = 20) =>
@@ -1015,6 +1016,32 @@ export function useUpdateNotificationPreferences() {
     ) => getApi().notifications.updatePreferences(data),
     onSuccess: (updated) => {
       queryClient.setQueryData(queryKeys.notificationPreferences, updated);
+    },
+  });
+}
+
+/** The signed-in user's profile, including the budget cycle start day. */
+export function useProfile() {
+  return useQuery({
+    queryKey: queryKeys.profile,
+    queryFn: () => getApi().me.getProfile(),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useUpdateProfile() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (data: { name?: string; username?: string; monthStartDay?: number }) =>
+      getApi().me.updateProfile(data),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(queryKeys.profile, (old: unknown) =>
+        old ? { ...(old as object), ...updated } : old
+      );
+      // A changed cycle re-buckets every "this month" total.
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["spaces"] });
     },
   });
 }

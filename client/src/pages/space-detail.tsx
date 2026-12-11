@@ -59,8 +59,10 @@ import {
   useLeaveSpace,
   useResendInvitation,
   useCancelInvitation,
+  useProfile,
 } from "@/lib/queries";
-import { formatCurrency, relativeDay, localDateKey, monthKey } from "@/lib/format";
+import { formatCurrency, relativeDay, localDateKey } from "@/lib/format";
+import { isInCurrentCycle } from "@/lib/cycle";
 import { exportTransactionsToCSV } from "@/lib/export";
 import { useTransactionForm } from "@/lib/transaction-form";
 import { useAuth } from "@/lib/auth-provider";
@@ -73,7 +75,12 @@ import {
   SPACE_TYPE_BADGE,
   getBalanceColor,
 } from "@/lib/space-colors";
-import { SPACE_TYPES, spaceSchema, type SpaceType } from "@ledg/shared";
+import {
+  DEFAULT_MONTH_START_DAY,
+  SPACE_TYPES,
+  spaceSchema,
+  type SpaceType,
+} from "@ledg/shared";
 
 type TypeFilter = "all" | TransactionType;
 
@@ -94,6 +101,8 @@ export default function SpaceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { data: profile } = useProfile();
+  const monthStartDay = profile?.monthStartDay ?? DEFAULT_MONTH_START_DAY;
   const {
     data: spaces,
     isLoading: loadingSpaces,
@@ -204,7 +213,6 @@ export default function SpaceDetailPage() {
     let income = 0;
     let expense = 0;
     let monthExpense = 0;
-    const currentMonth = monthKey(new Date());
 
     // Dues are loan movements, not operating income or spending. They stay in
     // the transaction list but are excluded from the summary and the budget.
@@ -213,7 +221,7 @@ export default function SpaceDetailPage() {
       if (t.type === "income") income += t.amount;
       if (t.type === "expense") {
         expense += t.amount;
-        if (monthKey(t.date) === currentMonth) {
+        if (isInCurrentCycle(t.date, monthStartDay)) {
           monthExpense += t.amount;
         }
       }
@@ -225,7 +233,7 @@ export default function SpaceDetailPage() {
       balance: income - expense,
       count: spaceTransactions.length,
     };
-  }, [spaceTransactions]);
+  }, [spaceTransactions, monthStartDay]);
 
   const groups = useMemo(() => {
     const map = new Map<string, typeof paginatedTransactions>();

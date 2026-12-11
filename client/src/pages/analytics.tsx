@@ -11,7 +11,12 @@ import {
   TrendingUp,
   Wallet,
 } from "lucide-react";
-import { DEFAULT_CURRENCY, PAYMENT_LABELS, type PaymentMethod } from "@ledg/shared";
+import {
+  DEFAULT_CURRENCY,
+  DEFAULT_MONTH_START_DAY,
+  PAYMENT_LABELS,
+  type PaymentMethod,
+} from "@ledg/shared";
 import { motion, AnimatePresence } from "framer-motion";
 
 import { Card } from "@/components/ui/card";
@@ -25,11 +30,13 @@ import { Segmented } from "@/components/ui/segmented";
 import { DatePicker } from "@/components/ui/date-picker";
 import { getCategoryMeta } from "@/lib/categories";
 import { formatCurrency, localDateKey } from "@/lib/format";
+import { cycleStart, formatCycleRange, isInCurrentCycle } from "@/lib/cycle";
 import {
   useSpaces,
   useAnalyticsSummary,
   useAnalyticsRecurring,
   useAllData,
+  useProfile,
 } from "@/lib/queries";
 import type { AnalyticsPeriod } from "@/lib/api";
 import { InsightsCard } from "@/components/analytics/insights-card";
@@ -137,10 +144,11 @@ function SavingsRing({ income, expense }: { income: number; expense: number }) {
 function getPeriodDisplayLabel(
   period: AnalyticsPeriod,
   dateFrom?: string,
-  dateTo?: string
+  dateTo?: string,
+  cycleLabel?: string
 ) {
   if (period === "today") return "today";
-  if (period === "month") return "this month";
+  if (period === "month") return cycleLabel ? cycleLabel : "this month";
   if (period === "3months") return "last 3 months";
   if (period === "year") return "this year";
   if (period === "all") return "all time";
@@ -169,13 +177,14 @@ function getPeriodComparisonLabel(period: AnalyticsPeriod) {
 export default function AnalyticsPage() {
   const currency = DEFAULT_CURRENCY;
   const todayStr = localDateKey(new Date());
-  const monthStartStr = localDateKey(
-    new Date(new Date().getFullYear(), new Date().getMonth(), 1)
-  );
+  const { data: profile } = useProfile();
+  const startDay = profile?.monthStartDay ?? DEFAULT_MONTH_START_DAY;
+  const cycleStartStr = localDateKey(cycleStart(new Date(), startDay));
+  const cycleLabel = formatCycleRange(startDay);
 
   const [period, setPeriod] = useState<AnalyticsPeriod>("month");
   const [selectedSpaceId, setSelectedSpaceId] = useState<string>("all");
-  const [customFrom, setCustomFrom] = useState<string>(monthStartStr);
+  const [customFrom, setCustomFrom] = useState<string>(cycleStartStr);
   const [customTo, setCustomTo] = useState<string>(todayStr);
   const [drillCategory, setDrillCategory] = useState<string | null>(null);
 
@@ -227,8 +236,7 @@ export default function AnalyticsPage() {
       });
     }
     if (period === "month") {
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-      return list.filter((t) => new Date(t.date) >= monthStart);
+      return list.filter((t) => isInCurrentCycle(t.date, startDay));
     }
     if (period === "3months") {
       const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1);
@@ -239,7 +247,7 @@ export default function AnalyticsPage() {
       return list.filter((t) => new Date(t.date) >= yearStart);
     }
     return list;
-  }, [transactions, selectedSpaceId, period, customFrom, customTo, todayStr]);
+  }, [transactions, selectedSpaceId, period, customFrom, customTo, todayStr, startDay]);
 
   // ── Loading skeleton ────────────────────────────────────────────────────────
   if (isLoading) {
@@ -281,7 +289,7 @@ export default function AnalyticsPage() {
   const savingsRate =
     totalIncome > 0 ? Math.max(0, ((totalIncome - totalExpense) / totalIncome) * 100) : 0;
 
-  const displayPeriod = getPeriodDisplayLabel(period, customFrom, customTo);
+  const displayPeriod = getPeriodDisplayLabel(period, customFrom, customTo, cycleLabel);
   const compLabel = getPeriodComparisonLabel(period);
 
   return (
@@ -380,7 +388,7 @@ export default function AnalyticsPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setCustomFrom(monthStartStr);
+                    setCustomFrom(cycleStartStr);
                     setCustomTo(todayStr);
                   }}
                   className="font-medium text-primary hover:underline text-xs"

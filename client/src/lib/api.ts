@@ -450,13 +450,21 @@ export function createApi() {
           image: string | null;
           emailVerified: boolean;
           provider: string;
+          monthStartDay: number;
           joinedAt: string;
         }>("/me/profile"),
-      updateProfile: (data: { name?: string; username?: string }) =>
-        request<{ name: string; username: string | null }>("/me/profile", {
-          method: "PATCH",
-          body: JSON.stringify(data),
-        }),
+      updateProfile: (data: {
+        name?: string;
+        username?: string;
+        monthStartDay?: number;
+      }) =>
+        request<{ name: string; username: string | null; monthStartDay: number }>(
+          "/me/profile",
+          {
+            method: "PATCH",
+            body: JSON.stringify(data),
+          }
+        ),
       checkUsernameAvailable: (username: string, signal?: AbortSignal) =>
         request<{ available: boolean; reason?: string }>(
           `/me/username/check?u=${encodeURIComponent(username)}`,

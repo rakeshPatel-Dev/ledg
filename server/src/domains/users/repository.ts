@@ -29,6 +29,7 @@ export interface UserRecord {
   image: string | null;
   emailVerified: boolean;
   provider: string | null;
+  monthStartDay: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -37,6 +38,7 @@ export interface UpdateUserProfileInput {
   name?: string;
   fullName?: string;
   username?: string;
+  monthStartDay?: number;
 }
 
 const USERNAME_ALLOC_ATTEMPTS = 5;
@@ -51,6 +53,7 @@ function toRecord(row: typeof users.$inferSelect): UserRecord {
     image: row.image,
     emailVerified: row.emailVerified,
     provider: row.provider,
+    monthStartDay: row.monthStartDay,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
