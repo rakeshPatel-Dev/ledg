@@ -5,8 +5,12 @@ import type {
   VoiceTurnResult,
 } from "../../shared/index.js";
 import { ServiceUnavailableError } from "../../common/errors/index.js";
+import { logger } from "../../config/logger.js";
 import { isGeminiConfigured, parseWithGemini, parseWithGeminiAudio } from "./gemini.js";
 import { isBareSlotAnswer, parseWithRules } from "./rules.js";
+
+/** Warn once per process so a missing key is visible without log spam. */
+let warnedMissingKey = false;
 
 /**
  * One voice turn: rules handle short answers, Gemini handles natural language.
@@ -29,6 +33,11 @@ export async function handleVoiceTurn(input: VoiceTurnInput): Promise<VoiceTurnR
   if (isGeminiConfigured()) {
     const gemini = await parseWithGemini(input);
     if (gemini) return gemini;
+  } else if (!warnedMissingKey) {
+    warnedMissingKey = true;
+    logger.warn(
+      "Voice: GEMINI_API_KEY is not set — every turn uses the rules fallback only"
+    );
   }
 
   return rules;

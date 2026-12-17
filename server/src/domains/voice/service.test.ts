@@ -61,4 +61,20 @@ describe("voice turn routing", () => {
     expect(result.provider).toBe("rules");
     expect(result.draft.amount).toBe(60);
   });
+
+  it("falls back to rules without calling the provider when the key is missing", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await handleVoiceTurn({
+      transcript: "bought something nice",
+      draft: null,
+      history: [],
+      spaces: [],
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result.provider).toBe("rules");
+  });
 });
