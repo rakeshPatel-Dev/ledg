@@ -1317,6 +1317,36 @@ export function useVoiceSession({
     void createFromDraft(draftRef.current);
   }, [clearListenTimer, createFromDraft, stopListening]);
 
+  /** Drop the current draft but keep the assistant open for another message. */
+  const discardDraft = useCallback(() => {
+    if (!openRef.current) return;
+    if (phaseRef.current === "saving") return;
+
+    turnRef.current += 1;
+    speakTokenRef.current += 1;
+    clearListenTimer();
+    clearLiveFinishTimer();
+    stopListening();
+    stopLive();
+    cancelSpeech();
+    draftRef.current = null;
+    setDraftState(null);
+    setSaveRequested(false);
+    liveTurnRef.current = emptyLiveTurn();
+    setInterim("");
+    setError(null);
+    setErrorCodeState(null);
+    setPhase("idle");
+  }, [
+    clearListenTimer,
+    clearLiveFinishTimer,
+    setError,
+    setInterim,
+    setPhase,
+    stopListening,
+    stopLive,
+  ]);
+
   const retry = useCallback(() => {
     if (phaseRef.current === "error") {
       setError(null);
@@ -1442,6 +1472,7 @@ export function useVoiceSession({
     stop,
     sendText,
     confirm,
+    discardDraft,
     retry,
     editDraft,
     resetSession,

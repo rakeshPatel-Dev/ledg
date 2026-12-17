@@ -354,8 +354,8 @@ export function VoiceSheet({
               : session.phase === "review"
                 ? session.ready
                   ? session.saveRequested
-                    ? "Tap Save to add it, or tap the mic to correct."
-                    : "Tap Save, or tap the mic to correct."
+                    ? "Tap Add to save it, or tap the mic to correct."
+                    : "Tap Add, or tap the mic to correct."
                   : showAmount
                     ? "Tell me the amount, or type it below."
                     : "Pick one below, or tap the mic to say it."
@@ -382,9 +382,14 @@ export function VoiceSheet({
           <Send className="size-4" />
         </Button>
       </form>
-      <Button variant="ghost" size="sm" onClick={onClose}>
-        Cancel
-      </Button>
+      <div className="flex items-center justify-center gap-2">
+        <Button variant="ghost" size="sm" onClick={session.discardDraft}>
+          Discard
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
     </div>
   ) : showPayment ? (
     <div className="flex flex-col gap-2">
@@ -403,9 +408,14 @@ export function VoiceSheet({
           </Button>
         ))}
       </div>
-      <Button variant="ghost" size="sm" onClick={onClose}>
-        Cancel
-      </Button>
+      <div className="flex items-center justify-center gap-2">
+        <Button variant="ghost" size="sm" onClick={session.discardDraft}>
+          Discard
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
     </div>
   ) : null;
 
@@ -414,8 +424,13 @@ export function VoiceSheet({
   ) : showAdd ? (
     <div className="flex flex-col gap-2">
       <div className="flex gap-2">
-        <Button variant="outline" size="lg" className="flex-1" onClick={onClose}>
-          Cancel
+        <Button
+          variant="outline"
+          size="lg"
+          className="flex-1"
+          onClick={session.discardDraft}
+        >
+          Discard
         </Button>
         <Button
           size="lg"
@@ -431,7 +446,7 @@ export function VoiceSheet({
         </Button>
       </div>
       <p className="text-center text-[11px] text-muted-foreground">
-        Nothing is saved until you tap save.
+        Nothing is saved until you tap Add — Discard clears it and keeps the chat open.
       </p>
     </div>
   ) : session.phase === "saving" ? (
