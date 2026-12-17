@@ -43,6 +43,7 @@ import { formatCurrency, relativeDay, localDateKey } from "@/lib/format";
 import { exportTransactionsToCSV } from "@/lib/export";
 import { getApi } from "@/lib/api";
 import { useTransactionForm } from "@/lib/transaction-form";
+import { useVoice } from "@/components/voice/voice-provider";
 import { cn } from "@/lib/utils";
 import { FadeInStagger, FadeInItem } from "@/components/common/page-transition";
 
@@ -70,7 +71,8 @@ function formatDayBalance(items: { type: TransactionType; amount: number }[]) {
 export default function TransactionsPage() {
   const spacesQuery = useSpaces();
   const spaces = spacesQuery.data ?? [];
-  const { openCreate, openEdit } = useTransactionForm();
+  const { openEdit } = useTransactionForm();
+  const { openVoice } = useVoice();
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -375,7 +377,7 @@ export default function TransactionsPage() {
                     Clear filters
                   </Button>
                 ) : (
-                  <Button onClick={() => openCreate()} className="rounded-full">
+                  <Button onClick={() => openVoice()} className="rounded-full">
                     <Plus className="size-4 mr-2" />
                     Add transaction
                   </Button>

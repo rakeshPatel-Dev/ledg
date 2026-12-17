@@ -19,7 +19,7 @@ import {
   Banknote,
   CreditCard,
   Landmark,
-  Mic,
+  Sparkles,
   Wallet,
   Loader2,
   Check,
@@ -381,8 +381,8 @@ export function TransactionForm({ spaces }: TransactionFormProps) {
 
   const talkInstead = () => {
     closeForm();
-    // Let the form finish closing before the voice drawer takes over focus.
-    window.setTimeout(openVoice, 180);
+    // Let the form finish closing before the AI assistant takes over focus.
+    window.setTimeout(() => openVoice(), 180);
   };
 
   return (
@@ -399,10 +399,10 @@ export function TransactionForm({ spaces }: TransactionFormProps) {
               variant="soft"
               size="sm"
               onClick={talkInstead}
-              aria-label="Talk instead of typing"
+              aria-label="Use Ledg AI instead of the form"
             >
-              <Mic className="size-4" />
-              Talk instead
+              <Sparkles className="size-4" />
+              Ledg AI
             </Button>
           ) : undefined
         }

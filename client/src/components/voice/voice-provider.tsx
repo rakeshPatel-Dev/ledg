@@ -14,7 +14,7 @@ import { VoiceSheet } from "./voice-sheet";
 
 interface VoiceContextValue {
   open: boolean;
-  openVoice: () => void;
+  openVoice: (spaceId?: string) => void;
   closeVoice: () => void;
 }
 
@@ -22,9 +22,14 @@ const VoiceContext = createContext<VoiceContextValue | undefined>(undefined);
 
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const { openWithDraft } = useTransactionForm();
+  // The space the sheet should default to when opened from a space page.
+  const [preselectedSpaceId, setPreselectedSpaceId] = useState<string | undefined>();
+  const { openWithDraft, openCreate } = useTransactionForm();
 
-  const openVoice = useCallback(() => setOpen(true), []);
+  const openVoice = useCallback((spaceId?: string) => {
+    setPreselectedSpaceId(spaceId);
+    setOpen(true);
+  }, []);
   const closeVoice = useCallback(() => setOpen(false), []);
 
   const handleEditDraft = useCallback(
@@ -37,6 +42,23 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     [openWithDraft]
   );
 
+  // "Enter manually" from the AI sheet: open the form, prefilled with whatever
+  // the assistant already worked out (if anything).
+  const handleManualEntry = useCallback(
+    (draft?: VoiceDraft | null) => {
+      setOpen(false);
+      const spaceId = preselectedSpaceId;
+      window.setTimeout(() => {
+        if (draft) {
+          openWithDraft(draft.spaceId || !spaceId ? draft : { ...draft, spaceId });
+        } else {
+          openCreate(spaceId, Boolean(spaceId));
+        }
+      }, 180);
+    },
+    [openCreate, openWithDraft, preselectedSpaceId]
+  );
+
   const value = useMemo(
     () => ({ open, openVoice, closeVoice }),
     [open, openVoice, closeVoice]
@@ -45,7 +67,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   return (
     <VoiceContext.Provider value={value}>
       {children}
-      <VoiceSheet open={open} onClose={closeVoice} onEditDraft={handleEditDraft} />
+      <VoiceSheet
+        open={open}
+        preselectedSpaceId={preselectedSpaceId}
+        onClose={closeVoice}
+        onEditDraft={handleEditDraft}
+        onManualEntry={handleManualEntry}
+      />
     </VoiceContext.Provider>
   );
 }

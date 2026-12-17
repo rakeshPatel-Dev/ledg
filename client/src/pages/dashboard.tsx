@@ -34,6 +34,7 @@ import { getCategoryMeta } from "@/lib/categories";
 import { formatCurrency, formatCompact } from "@/lib/format";
 import { useDashboardSummary, useProfile } from "@/lib/queries";
 import { useTransactionForm } from "@/lib/transaction-form";
+import { useVoice } from "@/components/voice/voice-provider";
 import { formatCycleRange } from "@/lib/cycle";
 import { FadeInStagger, FadeInItem } from "@/components/common/page-transition";
 import { cn } from "@/lib/utils";
@@ -49,7 +50,8 @@ export default function DashboardPage() {
   const { data, isPending, isError, error, refetch, isFetching } = useDashboardSummary();
   const { data: profile } = useProfile();
   const cycleLabel = formatCycleRange(profile?.monthStartDay ?? DEFAULT_MONTH_START_DAY);
-  const { openCreate, openEdit } = useTransactionForm();
+  const { openEdit } = useTransactionForm();
+  const { openVoice } = useVoice();
   const currency = DEFAULT_CURRENCY;
   const [tab, setTab] = useState<CategoryTab>("expense");
   const [deleteTarget, setDeleteTarget] = useState<Transaction | null>(null);
@@ -156,9 +158,7 @@ export default function DashboardPage() {
                 <p className="num mt-2 text-lg font-light">
                   {data ? formatCompact(data.monthIncome, currency) : "—"}
                 </p>
-                <p className="text-[0.68rem] text-primary-foreground/60">
-                  {cycleLabel}
-                </p>
+                <p className="text-[0.68rem] text-primary-foreground/60">{cycleLabel}</p>
               </div>
               <div className="rounded-2xl border border-white/10 bg-white/6 p-4">
                 <div className="flex items-center gap-2 text-xs font-medium text-primary-foreground/85">
@@ -170,9 +170,7 @@ export default function DashboardPage() {
                 <p className="num mt-2 text-lg font-light">
                   {data ? formatCompact(data.monthSpend, currency) : "—"}
                 </p>
-                <p className="text-[0.68rem] text-primary-foreground/60">
-                  {cycleLabel}
-                </p>
+                <p className="text-[0.68rem] text-primary-foreground/60">{cycleLabel}</p>
               </div>
             </div>
           </section>
@@ -200,7 +198,7 @@ export default function DashboardPage() {
               title="Nothing tracked yet"
               description="Add your first transaction to start understanding your spending."
               action={
-                <Button onClick={() => openCreate()} className="rounded-full">
+                <Button onClick={() => openVoice()} className="rounded-full">
                   <Plus className="mr-2 size-4" />
                   Add your first transaction
                 </Button>
@@ -267,7 +265,7 @@ export default function DashboardPage() {
                   }
                   action={
                     <Button
-                      onClick={() => openCreate()}
+                      onClick={() => openVoice()}
                       variant="outline"
                       className="rounded-full"
                     >

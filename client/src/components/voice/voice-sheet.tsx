@@ -43,8 +43,10 @@ import { VoiceOrb, type VoiceOrbState } from "./voice-orb";
 
 interface VoiceSheetProps {
   open: boolean;
+  preselectedSpaceId?: string;
   onClose: () => void;
   onEditDraft: (draft: VoiceDraft) => void;
+  onManualEntry: (draft?: VoiceDraft | null) => void;
 }
 
 const TEXT_FALLBACK_ERRORS = new Set([
@@ -175,9 +177,17 @@ function DraftCard({
   );
 }
 
-export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
+export function VoiceSheet({
+  open,
+  preselectedSpaceId,
+  onClose,
+  onEditDraft,
+  onManualEntry,
+}: VoiceSheetProps) {
   const { data: spaces } = useSpaces({ enabled: open });
-  const [textMode, setTextMode] = useState(false);
+  // Text-first: the assistant opens as a chat with no microphone running.
+  // Voice is always an explicit tap on "Talk".
+  const [textMode, setTextMode] = useState(true);
   const [textValue, setTextValue] = useState("");
   const [amountValue, setAmountValue] = useState("");
   const [voiceCount, setVoiceCount] = useState(0);
@@ -190,6 +200,7 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
   const session = useVoiceSession({
     open,
     spaces: spaces ?? [],
+    preselectedSpaceId,
     listenMode: textMode ? "off" : supported ? "speech" : canRecord ? "record" : "off",
     onClose,
     onEditDraft,
@@ -197,13 +208,12 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
 
   useEffect(() => {
     if (!open) {
-      setTextMode(false);
+      // Reset to chat mode while closed so the next open never auto-listens.
+      setTextMode(true);
       setTextValue("");
       setAmountValue("");
-      return;
     }
-    if (!supported && !canRecord) setTextMode(true);
-  }, [open, supported, canRecord]);
+  }, [open]);
 
   // speechSynthesis can exist while the device has no installed voice, which
   // is why replies silently stay in the chat. Detect that instead of pretending
@@ -270,11 +280,13 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
   };
 
   const spaceList: Space[] = spaces ?? [];
-  const defaultSpace =
-    spaceList.find((space) => space.type === "personal") ?? spaceList[0];
+  const fallbackSpace =
+    (preselectedSpaceId && spaceList.find((space) => space.id === preselectedSpaceId)) ||
+    spaceList.find((space) => space.type === "personal") ||
+    spaceList[0];
   const draftSpaceName = session.draft?.spaceId
     ? (spaceList.find((space) => space.id === session.draft?.spaceId)?.name ?? null)
-    : (defaultSpace?.name ?? null);
+    : (fallbackSpace?.name ?? null);
 
   const missing = session.missing;
   const canAnswerSlot =
@@ -415,7 +427,7 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
           onClick={session.confirm}
         >
           <Check className="mr-2 size-4" />
-          Save transaction
+          Add transaction
         </Button>
       </div>
       <p className="text-center text-[11px] text-muted-foreground">
@@ -446,7 +458,7 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
               autoFocus
               value={textValue}
               onChange={(event) => setTextValue(event.target.value)}
-              placeholder="e.g. samosa for 50 cash"
+              placeholder="e.g. samosa for 40 from wallet"
               aria-label="Type a transaction"
             />
             <Button type="submit" size="icon-lg" aria-label="Send transaction text">
@@ -465,7 +477,7 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
                   }}
                 >
                   <Mic className="mr-1.5 size-4" />
-                  Try voice
+                  Talk
                 </Button>
               ) : null}
               <Button
@@ -477,6 +489,14 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
                 {session.muted ? <VolumeX /> : <Volume2 />}
               </Button>
             </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onManualEntry(session.draft)}
+            >
+              <Pencil className="mr-1.5 size-4" />
+              Enter manually
+            </Button>
           </div>
         </div>
       ) : (
@@ -508,7 +528,7 @@ export function VoiceSheet({ open, onClose, onEditDraft }: VoiceSheetProps) {
       open={open}
       onOpenChange={(next) => !next && onClose()}
       title="Ledg AI"
-      description="Voice entry. Say what you spent, and I'll do the bookkeeping."
+      description="Tell me what you spent — I'll handle the bookkeeping."
       headerAction={
         <Button variant="ghost" size="sm" onClick={onClose}>
           <X className="size-4" />

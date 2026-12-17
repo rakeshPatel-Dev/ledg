@@ -8,7 +8,6 @@ import {
   HandCoins,
   House,
   Layers,
-  Mic,
   Plus,
   Settings2,
   Wallet,
@@ -82,8 +81,9 @@ export function BottomNav() {
   const { data: duesSummary } = useDuesSummary();
   const [moreOpen, setMoreOpen] = useState(false);
 
-  // Long-press on the + button opens voice entry. A quick tap still opens the
-  // normal transaction form; a long press suppresses the click that follows.
+  // Tap opens Ledg AI (the default way to record). Long-press opens the manual
+  // form for people who prefer it; a long press suppresses the click that
+  // follows.
   const longPressTimer = useRef<number | null>(null);
   const longPressFired = useRef(false);
   const pressOrigin = useRef<{ x: number; y: number } | null>(null);
@@ -122,7 +122,7 @@ export function BottomNav() {
       longPressFired.current = true;
       pressOrigin.current = null;
       vibrate(18);
-      openVoice();
+      openCreate(spaceId, Boolean(spaceId));
     }, 450);
   };
 
@@ -154,12 +154,8 @@ export function BottomNav() {
       return;
     }
 
-    if (spaceId) {
-      openCreate(spaceId, true);
-      return;
-    }
-
-    openCreate();
+    // AI is the default way to record; the manual form is the long-press.
+    openVoice(spaceId);
   };
 
   const handleMoreClick = () => {
@@ -181,8 +177,8 @@ export function BottomNav() {
               return (
                 <div key="add-button" className="flex flex-1 justify-center">
                   <motion.button
-                    whileHover={{ scale: 1.08 }}
-                    whileTap={{ scale: 0.9 }}
+                    whileHover={{ scale: 1.06 }}
+                    whileTap={{ scale: 0.92 }}
                     transition={{ type: "spring", stiffness: 400, damping: 25 }}
                     type="button"
                     onClick={handleAddClick}
@@ -193,18 +189,38 @@ export function BottomNav() {
                     onPointerLeave={clearLongPress}
                     onContextMenu={(event) => event.preventDefault()}
                     aria-label={
-                      isDuesPage ? "Add due" : "Add transaction. Long press for Ledg AI."
+                      isDuesPage
+                        ? "Add due"
+                        : "Add transaction with Ledg AI. Long press for the manual form."
                     }
-                    title={isDuesPage ? "Add due" : "Add transaction — hold for Ledg AI"}
-                    className="relative flex size-14 items-center justify-center rounded-full border border-[color-mix(in_oklch,var(--primary),black_12%)] bg-[linear-gradient(180deg,var(--primary-top),var(--primary))] text-primary-foreground shadow-elev-primary transition-[box-shadow,background] hover:shadow-elev-primary-hover"
+                    title={
+                      isDuesPage
+                        ? "Add due"
+                        : "Add with Ledg AI — hold for the manual form"
+                    }
+                    // Deliberately not the active-tab gradient: a raised white
+                    // disc that floats above the bar so it can't be mistaken
+                    // for a selected tab.
+                    className="relative -top-5 flex size-16 items-center justify-center rounded-full border border-black/5 bg-white shadow-[0_14px_28px_-10px_rgba(15,23,20,0.5)] ring-1 ring-black/5 transition-transform dark:border-white/10 dark:ring-white/10"
                   >
-                    <Plus className="size-7 stroke-[2.5px]" />
+                    {isDuesPage ? (
+                      <Plus className="size-7 stroke-[2.5px] text-neutral-900" />
+                    ) : (
+                      <img
+                        src="/ledg-ai.svg"
+                        alt=""
+                        aria-hidden="true"
+                        className="size-10 object-contain"
+                      />
+                    )}
+                    {/* The little plus hints that a long press opens the
+                        manual form, mirroring the old mic badge. */}
                     {!isDuesPage && (
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-primary-foreground text-primary shadow-sm ring-2 ring-card"
+                        className="pointer-events-none absolute right-0 top-0 flex size-5 items-center justify-center rounded-full bg-neutral-900 text-white shadow-sm ring-2 ring-white"
                       >
-                        <Mic className="size-3 stroke-[2.5px]" />
+                        <Plus className="size-3 stroke-[2.5px]" />
                       </span>
                     )}
                   </motion.button>

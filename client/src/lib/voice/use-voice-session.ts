@@ -67,6 +67,8 @@ export interface VoiceMessage {
 interface UseVoiceSessionOptions {
   open: boolean;
   spaces: Space[];
+  /** Space to default the draft to when the user doesn't name one. */
+  preselectedSpaceId?: string;
   /**
    * "speech" uses Web Speech, "record" uploads a short clip for transcription,
    * "off" is typing. A manual tap is allowed to try voice even when "off".
@@ -152,9 +154,16 @@ function messageId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function pickSpaceId(draftSpaceId: string | null, spaces: Space[]): string | null {
+function pickSpaceId(
+  draftSpaceId: string | null,
+  spaces: Space[],
+  preferredId?: string
+): string | null {
   if (draftSpaceId && spaces.some((space) => space.id === draftSpaceId)) {
     return draftSpaceId;
+  }
+  if (preferredId && spaces.some((space) => space.id === preferredId)) {
+    return preferredId;
   }
   return (spaces.find((space) => space.type === "personal") ?? spaces[0])?.id ?? null;
 }
@@ -166,6 +175,7 @@ function pickSpaceId(draftSpaceId: string | null, spaces: Space[]): string | nul
 export function useVoiceSession({
   open,
   spaces,
+  preselectedSpaceId,
   listenMode = "speech",
   onClose,
   onEditDraft,
@@ -185,6 +195,9 @@ export function useVoiceSession({
 
   const spacesRef = useRef(spaces);
   spacesRef.current = spaces;
+
+  const preselectedSpaceIdRef = useRef(preselectedSpaceId);
+  preselectedSpaceIdRef.current = preselectedSpaceId;
 
   const listenModeRef = useRef(listenMode);
   listenModeRef.current = listenMode;
@@ -449,7 +462,11 @@ export function useVoiceSession({
   const createFromDraft = useCallback(
     async (source: VoiceDraft) => {
       const amount = source.amount;
-      const spaceId = pickSpaceId(source.spaceId, spacesRef.current);
+      const spaceId = pickSpaceId(
+        source.spaceId,
+        spacesRef.current,
+        preselectedSpaceIdRef.current
+      );
 
       if (amount == null || amount <= 0) {
         setError("I still need an amount before I can add this.");

@@ -65,6 +65,7 @@ import { formatCurrency, relativeDay, localDateKey } from "@/lib/format";
 import { isInCurrentCycle } from "@/lib/cycle";
 import { exportTransactionsToCSV } from "@/lib/export";
 import { useTransactionForm } from "@/lib/transaction-form";
+import { useVoice } from "@/components/voice/voice-provider";
 import { useAuth } from "@/lib/auth-provider";
 import { cn } from "@/lib/utils";
 import { FadeInStagger, FadeInItem } from "@/components/common/page-transition";
@@ -118,7 +119,8 @@ export default function SpaceDetailPage() {
     refetch: refetchTransactions,
     fetching: fetchingTransactions,
   } = useAllData();
-  const { openCreate, openEdit: openTransactionEdit } = useTransactionForm();
+  const { openEdit: openTransactionEdit } = useTransactionForm();
+  const { openVoice } = useVoice();
 
   const updateSpace = useUpdateSpace();
   const deleteSpace = useDeleteSpace();
@@ -635,7 +637,7 @@ export default function SpaceDetailPage() {
             <Button
               size="lg"
               onClick={() => {
-                openCreate(space.id, true);
+                openVoice(space.id);
               }}
               className="rounded-full h-12 w-12 shrink-0"
             >
@@ -839,10 +841,7 @@ export default function SpaceDetailPage() {
                     Clear filters
                   </Button>
                 ) : (
-                  <Button
-                    onClick={() => openCreate(space.id, true)}
-                    className="rounded-full"
-                  >
+                  <Button onClick={() => openVoice(space.id)} className="rounded-full">
                     <Plus className="size-4 mr-2" />
                     Add transaction
                   </Button>
