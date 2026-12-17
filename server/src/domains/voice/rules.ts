@@ -269,6 +269,11 @@ const NOISE_WORDS = [
   "spent",
   "spend",
   "spending",
+  "each",
+  "per",
+  "apiece",
+  "before",
+  "after",
   "cost",
   "costs",
   "gave",
@@ -535,7 +540,53 @@ function normalizeNumberWords(text: string): string {
   return output.join(" ");
 }
 
+const unitPricePattern =
+  /(\d+(?:,\d{2,3})*(?:\.\d{1,2})?)\s*(?:each|apiece|a piece|per\b)/i;
+
+/**
+ * "bought 20 samosa for 10 each" → 200, not 10. Finds an explicit per-unit
+ * price, multiplies it by the nearest quantity before it, and returns a span
+ * covering the unit price so the note can drop it. Returns null when there is
+ * no per-unit marker, leaving the normal single-amount logic alone.
+ */
+function matchQuantityTotal(text: string): AmountMatch | null {
+  const unit = unitPricePattern.exec(text);
+  if (!unit || unit.index == null) return null;
+
+  const unitValue = Number(unit[1].replace(/,/g, ""));
+  if (!Number.isFinite(unitValue) || unitValue <= 0) return null;
+
+  const unitStart = unit.index;
+  const unitEnd = unit.index + unit[0].length;
+  const before = text.slice(0, unitStart);
+
+  // The quantity is the nearest number before the unit price that is not an
+  // ordinal or a clock time ("on the 15th", "at 10:30").
+  let quantity = 0;
+  for (const match of [...before.matchAll(/\d+(?:,\d{2,3})*(?:\.\d{1,2})?/g)].reverse()) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    const after = before.slice(end);
+    if (/^\s*(st|nd|rd|th)(?![a-z])/.test(after)) continue;
+    if (/:\d{0,2}$/.test(before.slice(0, start)) || /^:\d{2}/.test(after)) continue;
+    quantity = Number(match[0].replace(/,/g, ""));
+    break;
+  }
+
+  // No quantity means "10 each" is really just 10.
+  const total = quantity > 0 ? quantity * unitValue : unitValue;
+  return {
+    value: Math.round(total * 100) / 100,
+    start: unitStart,
+    end: unitEnd,
+  };
+}
+
 function extractAmount(text: string): AmountMatch | null {
+  // An explicit per-unit price wins over the generic single-number scan.
+  const quantityTotal = matchQuantityTotal(text);
+  if (quantityTotal) return quantityTotal;
+
   // Accept grouped digits too: Web Speech often transcribes "1,200" or the
   // Nepali/Indian grouping "1,20,000". Plain decimals still match.
   const matches = [...text.matchAll(/\d+(?:,\d{2,3})*(?:\.\d{1,2})?/g)];
@@ -1084,6 +1135,23 @@ export function normalizeDraft(
     paymentMethod: draft.paymentMethod,
     spaceId: allowedSpace ? draft.spaceId : null,
   };
+}
+
+/** The total when the transcript has an explicit per-unit price, else null. */
+export function amountFromTranscript(transcript: string): number | null {
+  const text = normalizeNumberWords(expandNumericUnits(normalize(transcript)));
+  return matchQuantityTotal(text)?.value ?? null;
+}
+
+/** Strips leftover quantity/date artifacts ("each", "before") from a note. */
+export function sanitizeNote(note: string): string {
+  return note
+    .replace(/\b(each|per|apiece|before|after)\b/gi, " ")
+    .replace(/\b\d+(?:\.\d{1,2})?\b/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s.,;:!?/-]+|[\s.,;:!?/-]+$/g, "")
+    .trim()
+    .slice(0, 500);
 }
 
 export { confirmationReply, normalize, todayKey };

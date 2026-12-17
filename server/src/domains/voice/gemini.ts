@@ -12,7 +12,14 @@ import {
 } from "../../shared/index.js";
 import { logger } from "../../config/logger.js";
 import { buildVoiceAudioPrompt, buildVoicePrompt } from "./prompt.js";
-import { detectTypeCue, isBareAffirmative, normalizeDraft, todayKey } from "./rules.js";
+import {
+  amountFromTranscript,
+  detectTypeCue,
+  isBareAffirmative,
+  normalizeDraft,
+  sanitizeNote,
+  todayKey,
+} from "./rules.js";
 
 const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 const DEFAULT_MODEL = "gemini-2.5-flash";
@@ -220,7 +227,18 @@ function finalizeTurn(
   }
 
   const merged = mergeModelDraft(input.draft, model.draft, transcript);
-  const draft = normalizeDraft(merged, input.spaces, today);
+  let draft = normalizeDraft(merged, input.spaces, today);
+
+  // Deterministic safety net: when the user gives a quantity and a per-unit
+  // price ("20 samosa for 10 each"), the total is quantity × price even if the
+  // model returned just the unit price. Also drop leftover "each"/"before"
+  // artifacts from the note.
+  const quantityTotal = amountFromTranscript(transcript);
+  if (quantityTotal != null) {
+    draft = { ...draft, amount: quantityTotal };
+  }
+  draft = { ...draft, note: sanitizeNote(draft.note) };
+
   const missing = missingVoiceSlots(draft);
   const ready = missing.length === 0;
 

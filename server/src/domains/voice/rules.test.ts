@@ -166,6 +166,22 @@ describe("voice rule parser", () => {
     expect(turn("paid 500 for 2 shirts").draft.amount).toBe(500);
   });
 
+  it("multiplies a quantity by a per-unit price", () => {
+    const result = turn("bought 20 samosa for 10 each on the day before yesterday cash");
+
+    expect(result.draft.amount).toBe(200);
+    expect(result.draft.category).toBe("Food");
+    expect(result.draft.note).toBe("samosa");
+    expect(result.draft.date).toBe("2026-11-16");
+  });
+
+  it("handles per-unit prices for other quantities and units", () => {
+    expect(turn("2 shirts at 500 each cash").draft.amount).toBe(1000);
+    expect(turn("3 kg rice for 120 per kg cash").draft.amount).toBe(360);
+    // No quantity means "10 each" is just 10.
+    expect(turn("samosa 10 each cash").draft.amount).toBe(10);
+  });
+
   it("does not treat a bare quantity as a price", () => {
     const result = turn("I bought one samosa");
 

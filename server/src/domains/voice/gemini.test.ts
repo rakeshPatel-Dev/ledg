@@ -85,6 +85,39 @@ describe("Gemini voice turns", () => {
     });
   });
 
+  it("overrides a unit price with the quantity total and cleans the note", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        geminiBody(
+          modelResponse({
+            transcript: "bought 20 samosa for 10 each on the day before yesterday",
+            reply: "Samosa, 10 each. Add it?",
+            draft: {
+              type: "expense",
+              amount: 10,
+              category: "Food",
+              note: "samosa each before",
+              date: "2026-11-17",
+              paymentMethod: "cash",
+              spaceId: null,
+            },
+          })
+        )
+      )
+    );
+
+    const result = await parseWithGemini({
+      transcript: "bought 20 samosa for 10 each on the day before yesterday",
+      draft: null,
+      history: [],
+      spaces: [],
+    });
+
+    expect(result?.draft.amount).toBe(200);
+    expect(result?.draft.note).toBe("samosa");
+  });
+
   it("keeps a pure agreement on the existing draft", async () => {
     const draft = {
       type: "expense" as const,
