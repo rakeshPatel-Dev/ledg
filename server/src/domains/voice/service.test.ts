@@ -15,6 +15,38 @@ const READY_DRAFT: VoiceDraft = {
   spaceId: null,
 };
 
+function geminiBody() {
+  return new Response(
+    JSON.stringify({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  reply: "Samosa for 20 rupees, cash. Add it?",
+                  intent: "draft",
+                  draft: {
+                    type: "expense",
+                    amount: 20,
+                    category: "Food",
+                    note: "samosa",
+                    date: TODAY,
+                    paymentMethod: "cash",
+                    spaceId: null,
+                  },
+                  confidence: 0.95,
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    }),
+    { status: 200, headers: { "content-type": "application/json" } }
+  );
+}
+
 describe("voice turn routing", () => {
   beforeEach(() => {
     vi.stubEnv("GEMINI_API_KEY", "test-key");
@@ -26,8 +58,8 @@ describe("voice turn routing", () => {
     vi.useRealTimers();
   });
 
-  it("answers a fully specified utterance without calling Gemini", async () => {
-    const fetchMock = vi.fn();
+  it("sends a full sentence to Gemini instead of the rules fast path", async () => {
+    const fetchMock = vi.fn(async () => geminiBody());
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await handleVoiceTurn({
@@ -37,13 +69,29 @@ describe("voice turn routing", () => {
       spaces: [],
     });
 
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(result.provider).toBe("rules");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.provider).toBe("gemini");
     expect(result.draft).toMatchObject({
       amount: 20,
       category: "Food",
       paymentMethod: "cash",
     });
+  });
+
+  it("keeps a bare slot answer on the rules parser", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await handleVoiceTurn({
+      transcript: "cash",
+      draft: { ...READY_DRAFT, paymentMethod: null },
+      history: [],
+      spaces: [],
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result.provider).toBe("rules");
+    expect(result.draft.paymentMethod).toBe("cash");
   });
 
   it("uses Gemini for an unclear correction and keeps the rules fallback", async () => {

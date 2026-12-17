@@ -904,8 +904,14 @@ export function isBareSlotAnswer(transcript: string): boolean {
   if (isBareAffirmative(text) || NEGATIVE.has(text)) return true;
   if (STOP_REQUEST_RE.test(text)) return true;
   if (/^\d+(?:\.\d{1,2})?$/.test(text)) return true;
-  if (extractPayment(text)) return true;
-  if (extractDate(text, todayKey())) return true;
+
+  // A payment/date word only counts when it IS the answer, not when a full
+  // sentence merely contains one. Otherwise "samosa for 20 cash" would skip
+  // the model and lose compound meaning.
+  const words = text.split(" ").filter(Boolean).length;
+  if (words <= 3 && extractPayment(text)) return true;
+  if (words <= 3 && extractDate(text, todayKey())) return true;
+
   return false;
 }
 

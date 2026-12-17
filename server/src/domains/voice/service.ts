@@ -20,12 +20,10 @@ let warnedMissingKey = false;
 export async function handleVoiceTurn(input: VoiceTurnInput): Promise<VoiceTurnResult> {
   const rules = parseWithRules(input);
 
-  // Fast path: a fully specified utterance is deterministic and does not need
-  // the model. This keeps the common one-shot entry instant and saves quota.
-  if (rules.ready && rules.confidence >= 0.9) {
-    return rules;
-  }
-
+  // Only genuine slot answers ("cash", "yesterday", "50", "yes") stay on the
+  // deterministic parser. Every real sentence goes to Gemini, so compound
+  // phrasing ("20 samosa for 10 each on the day before yesterday") is
+  // understood instead of guessed.
   if (isBareSlotAnswer(input.transcript)) {
     return rules;
   }
